@@ -1,7 +1,9 @@
 use std::any::Any;
 
+use rustforms_platform::clipboard::Clipboard;
+
 use crate::{
-    Anchor, Color, Dock, Key, TextAlign, Modifiers, Painter, Point, Rect, TextSystem, app::Clipboard, view::Signal,
+    Anchor, Color, Dock, Key, TextAlign, Modifiers, Painter, Point, Rect, TextSystem, view::Signal,
 };
 
 /// Свойства, общие для всех контролов.

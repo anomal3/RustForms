@@ -10,7 +10,7 @@ mod model;
 mod project;
 
 pub use generate::designer_code;
-pub use handlers::{Inserted, ensure_handler};
+pub use handlers::{Inserted, ensure_handler, ensure_method};
 pub use model::{Align, Control, Dock, Event, FormModel, FormProps, Kind, Side, default_anchor};
 pub use project::{Library, Location, attach_handler, load, new_form, new_project, save};
 

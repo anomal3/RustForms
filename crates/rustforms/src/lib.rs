@@ -9,8 +9,6 @@ mod controls;
 mod date;
 mod dialogs;
 mod forms;
-mod geometry;
-mod input;
 pub mod layout;
 mod paint;
 mod timer;
@@ -29,14 +27,17 @@ pub use controls::{
 };
 pub use dialogs::FileFilter;
 pub use forms::PendingForm;
-pub use geometry::{Color, Point, Rect};
-pub use input::{Key, Modifiers};
+pub use rustforms_platform::{
+    geometry::{Color, Point, Rect},
+    input::{Key, Modifiers},
+    text::{FontStyle, TextSystem},
+};
 pub use layout::{Anchor, Dock};
-pub use paint::{Align, Painter, TextSystem, VisualState};
+pub use paint::{Align, Painter, VisualState};
 pub use date::Date;
 pub use timer::Timer;
 pub use ui::{Container, ControlId, Handle, Ui};
-pub use paint::{FontStyle, TextAlign};
+pub use paint::TextAlign;
 pub use view::{
     ClosingArgs, FocusArgs, KeyArgs, MouseArgs, ResizeArgs,
     CheckedChangedArgs, ClickArgs, LoadArgs, MenuItemArgs, RaisesCellChanged, RaisesCheckedChanged, RaisesItemClicked, RaisesSelectedChanged,

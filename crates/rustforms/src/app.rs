@@ -2,9 +2,11 @@ use tiny_skia::Pixmap;
 
 use std::time::{Duration, Instant};
 
+use rustforms_platform::{clipboard::Clipboard, text::FONT_SIZE};
+
 use crate::{
     Align, ClosingArgs, Color, FocusArgs, FontStyle, KeyArgs, LoadArgs, MouseArgs, ResizeArgs, TickArgs,
-    ControlImpl, MenuItemArgs, MenuStrip, paint::FONT_SIZE, view::EventKind, Dock, AnyControl, ControlId, EventCx, Key, Modifiers, Painter, Point, Rect, TextSystem, Ui, View,
+    ControlImpl, MenuItemArgs, MenuStrip, view::EventKind, Dock, AnyControl, ControlId, EventCx, Key, Modifiers, Painter, Point, Rect, TextSystem, Ui, View,
     VisualState, layout, view::Signal,
 };
 
@@ -19,31 +21,6 @@ struct ContextMenu {
 
 const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 const DOUBLE_CLICK: Duration = Duration::from_millis(500);
-
-/// Системный буфер обмена; без него (тесты, нет доступа) — внутренний.
-pub(crate) struct Clipboard {
-    system: Option<arboard::Clipboard>,
-    local: String,
-}
-
-impl Clipboard {
-    pub(crate) fn get(&mut self) -> Option<String> {
-        match &mut self.system {
-            Some(system) => system.get_text().ok(),
-            None => Some(self.local.clone()),
-        }
-    }
-
-    pub(crate) fn set(&mut self, text: &str) {
-        match &mut self.system {
-            Some(system) => {
-                // Занятый другим приложением буфер не должен ронять программу.
-                let _ = system.set_text(text);
-            }
-            None => self.local = text.to_owned(),
-        }
-    }
-}
 
 /// Окно, форма с её контролами (`state`) и описание формы. Не зависит от настоящего окна,
 /// поэтому ввод можно подавать из тестов, а кадр рисовать в память.
@@ -85,7 +62,7 @@ impl<S: 'static> Application<S> {
             view,
             parent_sizes: Vec::new(),
             text: TextSystem::new(),
-            clipboard: Clipboard { system: None, local: String::new() },
+            clipboard: Clipboard::default(),
             focus: None,
             hover: None,
             capture: None,
@@ -170,7 +147,7 @@ impl<S: 'static> Application<S> {
     }
 
     pub(crate) fn use_system_clipboard(&mut self) {
-        self.clipboard.system = arboard::Clipboard::new().ok();
+        self.clipboard.connect();
     }
 
     /// Вызывает `on_load` один раз.

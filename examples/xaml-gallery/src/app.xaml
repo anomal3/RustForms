@@ -1,0 +1,46 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Свои стили программы: доступны во всех окнах. -->
+  <LinearGradientBrush x:Key="HeroBrush" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Offset="0" Color="#0067C0"/>
+    <GradientStop Offset="0.55" Color="#6B4FD8"/>
+    <GradientStop Offset="1" Color="#D8478F"/>
+  </LinearGradientBrush>
+
+  <Style x:Key="SectionStyle" TargetType="Border" BasedOn="{StaticResource CardStyle}">
+    <Setter Property="Padding" Value="20,16"/>
+  </Style>
+
+  <Style x:Key="HintStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+  </Style>
+
+  <!-- Кнопка, у которой целиком свой вид. -->
+  <Style x:Key="PillButtonStyle" TargetType="Button">
+    <Setter Property="Foreground" Value="White"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Root" CornerRadius="20" Padding="22,10" Background="{StaticResource HeroBrush}" BoxShadow="0 4 12 #506B4FD8">
+            <Border.Transitions>
+              <TransformTransition Property="RenderTransform" Duration="0:0:0.15"/>
+              <DoubleTransition Property="Opacity" Duration="0:0:0.15"/>
+            </Border.Transitions>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsPointerOver" Value="True">
+              <Setter TargetName="Root" Property="RenderTransform" Value="scale(1.05)"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Root" Property="RenderTransform" Value="scale(0.96)"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter TargetName="Root" Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

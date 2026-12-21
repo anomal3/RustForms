@@ -4,18 +4,22 @@
     <version>0.12.0</version>
     <vendor>RustForms</vendor>
     <description><![CDATA[
-    Дизайнер форм RustForms: новый проект и форма, открытие дизайнера, переход
-    к обработчику после двойного клика и запуск проекта.
+    RustForms: формы как в WinForms с дизайнером. RustXaml: окна с разметкой XAML,
+    живым просмотром, подсказками и проверкой ошибок при наборе.
     ]]></description>
     <idea-version since-build="263"/>
     <depends>com.intellij.modules.platform</depends>
+    <depends optional="true" config-file="rustxaml-xml.xml">com.intellij.modules.xml</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType name="RustForms Form" extensions="rfrm" fieldName="INSTANCE"
                   implementationClass="dev.rustforms.rustrover.FormFileType"/>
         <fileEditorProvider id="rustforms-designer"
                             implementation="dev.rustforms.rustrover.FormEditorProvider"/>
+        <fileEditorProvider id="rustxaml-editor"
+                            implementation="dev.rustforms.rustrover.XamlEditorProvider"/>
         <directoryProjectGenerator implementation="dev.rustforms.rustrover.ProjectGenerator"/>
+        <directoryProjectGenerator implementation="dev.rustforms.rustrover.XamlProjectGenerator"/>
         <toolWindow id="RustForms Toolbox" anchor="left" secondary="true" icon="AllIcons.Toolwindows.ToolWindowPalette"
                     factoryClass="dev.rustforms.rustrover.SideWindow$Toolbox"/>
         <toolWindow id="RustForms Properties" anchor="right" icon="AllIcons.Toolwindows.ToolWindowStructure"
@@ -31,6 +35,10 @@
         </action>
         <action id="RustForms.NewForm" class="dev.rustforms.rustrover.NewFormAction"
                 text="RustForms Form..." description="Добавить форму в папку">
+            <add-to-group group-id="NewGroup" anchor="last"/>
+        </action>
+        <action id="RustXaml.NewWindow" class="dev.rustforms.rustrover.NewWindowAction"
+                text="RustXaml Window..." description="Добавить окно с разметкой XAML">
             <add-to-group group-id="NewGroup" anchor="last"/>
         </action>
         <action id="RustForms.OpenDesigner" class="dev.rustforms.rustrover.OpenDesignerAction"

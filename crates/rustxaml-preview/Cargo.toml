@@ -1,0 +1,13 @@
+[package]
+name = "rustxaml-preview"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64 = "0.22"
+rustforms-model = { path = "../rustforms-model" }
+# Просмотр рисует в память: видеокарта ему не нужна.
+rustxaml = { path = "../rustxaml", default-features = false }
+rustxaml-markup = { path = "../rustxaml-markup" }
+serde_json = "1"
+syn = { version = "2", features = ["full"] }

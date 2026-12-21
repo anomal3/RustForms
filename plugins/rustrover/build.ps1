@@ -12,21 +12,23 @@ if (-not (Test-Path $javac)) { throw "Не найдена RustRover в '$Ide'. �
 
 $root = Split-Path (Split-Path $PSScriptRoot)
 # Открытый дизайнер держит свой exe: заменить его нельзя, а переименовать можно.
-$exe = "$root\target\release\rustforms-designer.exe"
-Get-ChildItem "$root\target\release\rustforms-designer.*.old" -ErrorAction SilentlyContinue |
-    Remove-Item -ErrorAction SilentlyContinue
-if (Test-Path $exe) {
-    Move-Item $exe "$root\target\release\rustforms-designer.$PID.old" -ErrorAction SilentlyContinue
+foreach ($tool in 'rustforms-designer', 'rustxaml-preview') {
+    $exe = "$root\target\release\$tool.exe"
+    Get-ChildItem "$root\target\release\$tool.*.old" -ErrorAction SilentlyContinue |
+        Remove-Item -ErrorAction SilentlyContinue
+    if (Test-Path $exe) {
+        Move-Item $exe "$root\target\release\$tool.$PID.old" -ErrorAction SilentlyContinue
+    }
 }
 Push-Location $root
 if ($Release) {
     # Статическая CRT — чтобы не требовался распространяемый пакет Visual C++;
     # пути домашней папки вычищаются из сообщений внутри exe.
     $env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$env:USERPROFILE=~ --remap-path-prefix=$root=rustforms"
-    cargo build --release -p rustforms-designer --target-dir "$root\target\dist"
+    cargo build --release -p rustforms-designer -p rustxaml-preview --target-dir "$root\target\dist"
     $env:RUSTFLAGS = $null
 } else {
-    cargo build --release -p rustforms-designer
+    cargo build --release -p rustforms-designer -p rustxaml-preview
 }
 $failed = $LASTEXITCODE
 Pop-Location
@@ -69,7 +71,7 @@ New-Zip "$build\classes" "$build\dist\rustforms\lib\rustforms.jar"
 $name = 'rustforms-rustrover.zip'
 if ($Release) {
     New-Item -ItemType Directory "$build\dist\rustforms\bin" | Out-Null
-    Copy-Item "$root\target\dist\release\rustforms-designer.exe" "$build\dist\rustforms\bin"
+    Copy-Item "$root\target\dist\release\rustforms-designer.exe", "$root\target\dist\release\rustxaml-preview.exe" "$build\dist\rustforms\bin"
     $version = ([xml](Get-Content "$PSScriptRoot\resources\META-INF\plugin.xml" -Raw -Encoding UTF8)).'idea-plugin'.version
     $name = "rustforms-rustrover-$version-windows-x64.zip"
 }

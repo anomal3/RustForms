@@ -1728,6 +1728,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -2965,10 +2967,9 @@ dependencies = [
 name = "rustforms"
 version = "0.12.0"
 dependencies = [
- "arboard",
  "cosmic-text",
- "rfd",
  "rustforms-macros",
+ "rustforms-platform",
  "softbuffer",
  "tiny-skia 0.12.0",
  "unicode-segmentation",
@@ -3009,6 +3010,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustforms-platform"
+version = "0.12.0"
+dependencies = [
+ "arboard",
+ "cosmic-text",
+ "rfd",
+ "winit",
+]
+
+[[package]]
 name = "rustix"
 version = "0.38.44"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3039,6 +3050,60 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "rustxaml"
+version = "0.12.0"
+dependencies = [
+ "rustforms-platform",
+ "rustxaml-macros",
+ "rustxaml-markup",
+ "rustxaml-render",
+ "unicode-segmentation",
+ "windows-sys 0.61.2",
+ "winit",
+]
+
+[[package]]
+name = "rustxaml-macros"
+version = "0.12.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "rustxaml-markup",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "rustxaml-markup"
+version = "0.12.0"
+
+[[package]]
+name = "rustxaml-preview"
+version = "0.12.0"
+dependencies = [
+ "base64",
+ "rustforms-model",
+ "rustxaml",
+ "rustxaml-markup",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "rustxaml-render"
+version = "0.12.0"
+dependencies = [
+ "bytemuck",
+ "cosmic-text",
+ "image",
+ "pollster",
+ "rustforms-platform",
+ "softbuffer",
+ "tiny-skia 0.12.0",
+ "wgpu",
+ "winit",
+]
 
 [[package]]
 name = "same-file"
@@ -4618,6 +4683,20 @@ name = "x11rb-protocol"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+
+[[package]]
+name = "xaml-gallery"
+version = "0.12.0"
+dependencies = [
+ "rustxaml",
+]
+
+[[package]]
+name = "xaml-todo"
+version = "0.12.0"
+dependencies = [
+ "rustxaml",
+]
 
 [[package]]
 name = "xcursor"

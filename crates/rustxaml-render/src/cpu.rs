@@ -1,0 +1,376 @@
+//! Отрисовка процессором. Формулы те же, что в `shader.wgsl`: менять вместе.
+
+use crate::{
+    Bitmap, Rect, Transform,
+    encode::{Encoder, Instance, KIND_BORDER, KIND_RECT, KIND_SHADOW, KIND_TEXTURE, RAMP, Texture},
+};
+
+struct Pixels<'a> {
+    data: &'a [u8],
+    width: usize,
+    height: usize,
+}
+
+type Vec4 = [f32; 4];
+
+fn coverage(x: f32, y: f32, rect: &Vec4, radii: &Vec4, unit: f32) -> f32 {
+    let (fx, fy) = (x - rect[0], y - rect[1]);
+    let (tx, ty) = (rect[2] - fx, rect[3] - fy);
+    let radius = match (fy > ty, fx > tx) {
+        (false, false) => radii[0],
+        (false, true) => radii[1],
+        (true, true) => radii[2],
+        (true, false) => radii[3],
+    };
+    let (dx, dy) = (radius - fx.min(tx), radius - fy.min(ty));
+    if radius > 0.0 && dx > 0.0 && dy > 0.0 {
+        return (0.5 - ((dx * dx + dy * dy).sqrt() - radius) * unit).clamp(0.0, 1.0);
+    }
+    let part = |f: f32, t: f32| ((f * unit).min(0.5) + (t * unit).min(0.5)).clamp(0.0, 1.0);
+    part(fx, tx) * part(fy, ty)
+}
+
+fn erf(x: f32) -> f32 {
+    let (s, a) = (if x == 0.0 { 0.0 } else { x.signum() }, x.abs());
+    let y = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    let y = y * y;
+    s - s / (y * y)
+}
+
+fn shadow(x: f32, y: f32, rect: &Vec4, radius: f32, sigma: f32) -> f32 {
+    let (hx, hy) = (rect[2] * 0.5, rect[3] * 0.5);
+    let (px, py) = (x - rect[0] - hx, y - rect[1] - hy);
+    let start = (-3.0 * sigma).clamp(py - hy, py + hy);
+    let end = (3.0 * sigma).clamp(py - hy, py + hy);
+    let step = (end - start) / 4.0;
+    if step <= 0.0 {
+        return 0.0;
+    }
+    let mut at = start + step * 0.5;
+    let mut value = 0.0;
+    for _ in 0..4 {
+        let delta = (hy - radius - (py - at).abs()).min(0.0);
+        let curved = hx - radius + (radius * radius - delta * delta).max(0.0).sqrt();
+        let k = std::f32::consts::FRAC_1_SQRT_2 / sigma;
+        let part = erf((px + curved) * k) - erf((px - curved) * k);
+        let weight = (-(at * at) / (2.0 * sigma * sigma)).exp() / (2.506_628_3 * sigma);
+        value += part * 0.5 * weight * step;
+        at += step;
+    }
+    value.clamp(0.0, 1.0)
+}
+
+impl Pixels<'_> {
+    fn texel(&self, x: i32, y: i32) -> Vec4 {
+        let x = x.clamp(0, self.width as i32 - 1) as usize;
+        let y = y.clamp(0, self.height as i32 - 1) as usize;
+        let i = (y * self.width + x) * 4;
+        std::array::from_fn(|c| self.data[i + c] as f32 / 255.0)
+    }
+
+    fn sample(&self, u: f32, v: f32) -> Vec4 {
+        let (x, y) = (u * self.width as f32 - 0.5, v * self.height as f32 - 0.5);
+        let (fx, fy) = (x - x.floor(), y - y.floor());
+        let (x, y) = (x.floor() as i32, y.floor() as i32);
+        // Точное попадание в точку — обычный случай для букв.
+        if fx < 1e-3 && fy < 1e-3 {
+            return self.texel(x, y);
+        }
+        let corners =
+            [self.texel(x, y), self.texel(x + 1, y), self.texel(x, y + 1), self.texel(x + 1, y + 1)];
+        let weights = [(1.0 - fx) * (1.0 - fy), fx * (1.0 - fy), (1.0 - fx) * fy, fx * fy];
+        std::array::from_fn(|c| (0..4).map(|i| corners[i][c] * weights[i]).sum())
+    }
+}
+
+fn blend(target: &mut [u8; 4], color: &Vec4, alpha: f32) {
+    let keep = 1.0 - color[3] * alpha;
+    for (t, c) in target.iter_mut().zip(color) {
+        *t = (c * alpha * 255.0 + *t as f32 * keep + 0.5) as u8;
+    }
+}
+
+struct Frame<'a> {
+    instances: &'a [Instance],
+    /// Фигуры группы и её текстура.
+    groups: Vec<(std::ops::Range<usize>, Pixels<'a>)>,
+    ramps: &'a [[u8; 4]],
+    width: usize,
+    area: Area,
+}
+
+/// Перерисовываемая часть кадра.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Area {
+    pub left: usize,
+    pub top: usize,
+    pub right: usize,
+    pub bottom: usize,
+}
+
+/// Что изменилось с прошлого кадра. `None` — ничего.
+pub(crate) fn damage(old: &[Instance], new: &[Instance], width: u32, height: u32) -> Option<Area> {
+    let same = |(a, b): &(&Instance, &Instance)| a == b;
+    let head = old.iter().zip(new).take_while(same).count();
+    let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(same).count();
+    let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    // Фигур столько же — сравниваются по одной: между изменившимися могут быть прежние.
+    let changed: Vec<&Instance> = if old.len() == new.len() {
+        old.iter().zip(new).filter(|p| !same(p)).flat_map(|(a, b)| [a, b]).collect()
+    } else {
+        old.iter().chain(new).collect()
+    };
+    let (mut left, mut top, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, 0.0f32, 0.0f32);
+    for b in changed.into_iter().map(Instance::bounds).filter(|b| b[0] < b[2] && b[1] < b[3]) {
+        (left, top) = (left.min(b[0]), top.min(b[1]));
+        (right, bottom) = (right.max(b[2]), bottom.max(b[3]));
+    }
+    let area = Area {
+        left: left.clamp(0.0, width as f32).floor() as usize,
+        top: top.clamp(0.0, height as f32).floor() as usize,
+        right: right.clamp(0.0, width as f32).ceil() as usize,
+        bottom: bottom.clamp(0.0, height as f32).ceil() as usize,
+    };
+    (area.left < area.right && area.top < area.bottom).then_some(area)
+}
+
+impl Frame<'_> {
+    /// Рисует все фигуры в полосу, которая начинается со строки `top`.
+    fn band(&self, top: usize, rows: &mut [[u8; 4]]) {
+        let height = rows.len() / self.width;
+        for (range, pixels) in &self.groups {
+            for it in &self.instances[range.clone()] {
+                self.draw(it, pixels, top, height, rows);
+            }
+        }
+    }
+
+    fn draw(&self, it: &Instance, pixels: &Pixels, top: usize, height: usize, rows: &mut [[u8; 4]]) {
+        let kind = it.place[2];
+        let unit = it.place[3];
+        let to = Transform {
+            a: it.matrix[0],
+            b: it.matrix[1],
+            c: it.matrix[2],
+            d: it.matrix[3],
+            e: it.place[0],
+            f: it.place[1],
+        };
+        let Some(back) = to.invert() else { return };
+        let r = &it.rect;
+        let bounds = it.bounds();
+        let left = (bounds[0].max(0.0).floor() as usize).max(self.area.left);
+        let right = (bounds[2].ceil().max(0.0) as usize).min(self.area.right);
+        let first = (bounds[1].max(0.0).floor() as usize).max(top).max(self.area.top);
+        let last =
+            (bounds[3].ceil().max(0.0) as usize).min(top + height).min(self.area.bottom);
+        if left >= right || first >= last {
+            return;
+        }
+
+        // Середина обычного прямоугольника закрашивается целиком, без расчёта каждой точки.
+        let plain = kind == KIND_RECT
+            && it.gradient[0] == 0.0
+            && it.clip_place[2] == 0.0
+            && to.is_axis_aligned();
+        let round = it.radii.iter().copied().fold(0.0, f32::max);
+        let device = to.bounds(Rect::new(r[0], r[1], r[2], r[3]));
+        let solid = {
+            let x0 = (device.x - 0.01).ceil().max(left as f32) as usize;
+            let x1 = (device.x + device.width + 0.01).floor().clamp(0.0, right as f32) as usize;
+            (x0, x1.max(x0))
+        };
+        let (solid_top, solid_bottom) =
+            (device.y - 0.01, device.y + device.height + 0.01);
+        let corner = round * unit;
+
+        for y in first..last {
+            let row = (y - top) * self.width;
+            let row = &mut rows[row..row + self.width];
+            let py = y as f32 + 0.5;
+            let mut x = left;
+            while x < right {
+                if plain
+                    && x == solid.0
+                    && y as f32 >= solid_top + corner
+                    && y as f32 + 1.0 <= solid_bottom - corner
+                    && solid.1 > x
+                {
+                    fill(&mut row[x..solid.1], &it.color);
+                    x = solid.1;
+                    continue;
+                }
+                let px = x as f32 + 0.5;
+                if let Some((color, alpha)) = self.shade(it, pixels, &back, px, py) {
+                    blend(&mut row[x], &color, alpha);
+                }
+                x += 1;
+            }
+        }
+    }
+
+    fn shade(
+        &self,
+        it: &Instance,
+        pixels: &Pixels,
+        back: &Transform,
+        px: f32,
+        py: f32,
+    ) -> Option<(Vec4, f32)> {
+        let x = back.a * px + back.c * py + back.e;
+        let y = back.b * px + back.d * py + back.f;
+        let (kind, unit) = (it.place[2], it.place[3]);
+        let mut alpha = if kind == KIND_SHADOW {
+            shadow(x, y, &it.rect, it.radii[0], it.extra[0])
+        } else {
+            coverage(x, y, &it.rect, &it.radii, unit)
+        };
+        if kind == KIND_BORDER {
+            let [l, t, r, b] = it.extra;
+            let inner = [it.rect[0] + l, it.rect[1] + t, it.rect[2] - l - r, it.rect[3] - t - b];
+            if inner[2] > 0.0 && inner[3] > 0.0 {
+                let sides = [l.max(t), r.max(t), r.max(b), l.max(b)];
+                let radii = std::array::from_fn(|i| (it.radii[i] - sides[i]).max(0.0));
+                alpha = (alpha - coverage(x, y, &inner, &radii, unit)).max(0.0);
+            }
+        }
+        if alpha <= 0.0 {
+            return None;
+        }
+        let mut color = it.color;
+        if it.gradient[0] > 0.0 {
+            let s = &it.source;
+            let t = if it.gradient[0] == 1.0 {
+                let (dx, dy) = (s[2] - s[0], s[3] - s[1]);
+                ((x - s[0]) * dx + (y - s[1]) * dy) / (dx * dx + dy * dy).max(1e-6)
+            } else {
+                (((x - s[0]) / s[2]).powi(2) + ((y - s[1]) / s[3]).powi(2)).sqrt()
+            };
+            let at = it.gradient[1] as usize * RAMP + (t.clamp(0.0, 1.0) * 255.0).round() as usize;
+            color = self.ramps[at].map(|c| c as f32 / 255.0 * it.gradient[2]);
+        }
+        if kind == KIND_TEXTURE {
+            let u = it.source[0] + ((x - it.rect[0]) / it.rect[2]).clamp(0.0, 1.0) * it.source[2];
+            let v = it.source[1] + ((y - it.rect[1]) / it.rect[3]).clamp(0.0, 1.0) * it.source[3];
+            let texel = pixels.sample(u, v);
+            for (c, t) in color.iter_mut().zip(texel) {
+                *c *= t;
+            }
+        }
+        if it.clip_place[2] > 0.0 {
+            let m = &it.clip_matrix;
+            let x = m[0] * px + m[2] * py + it.clip_place[0];
+            let y = m[1] * px + m[3] * py + it.clip_place[1];
+            alpha *= coverage(x, y, &it.clip_rect, &it.clip_radii, it.clip_place[3]);
+        }
+        Some((color, alpha))
+    }
+}
+
+fn fill(row: &mut [[u8; 4]], color: &Vec4) {
+    if color[3] >= 1.0 {
+        row.fill(color.map(|c| (c * 255.0 + 0.5) as u8));
+    } else {
+        for target in row {
+            blend(target, color, 1.0);
+        }
+    }
+}
+
+/// Рисует кадр в `out` целиком или только в `area`; остальное там должно быть от прошлого.
+pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area: Option<Area>) {
+    let (width, height) = (out.width as usize, out.height as usize);
+    out.data.resize(width * height * 4, 0);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let pixels = out.data.as_chunks_mut::<4>().0;
+    let area = area.unwrap_or(Area { left: 0, top: 0, right: width, bottom: height });
+    let clear = clear.map(|c| (c * 255.0).round() as u8);
+    for row in pixels.chunks_mut(width).take(area.bottom).skip(area.top) {
+        row[area.left..area.right].fill(clear);
+    }
+    let atlas = &encoder.atlas;
+    let groups = encoder
+        .batches
+        .iter()
+        .map(|b| {
+            let pixels = match &b.texture {
+                Texture::Atlas => Pixels {
+                    data: &atlas.data,
+                    width: atlas.size as usize,
+                    height: atlas.size as usize,
+                },
+                Texture::Image(image, n) => {
+                    let level = image.level(*n);
+                    Pixels {
+                        data: &level.data,
+                        width: level.width as usize,
+                        height: level.height as usize,
+                    }
+                }
+            };
+            (b.range.start as usize..b.range.end as usize, pixels)
+        })
+        .collect();
+    let frame =
+        Frame { instances: &encoder.instances, groups, ramps: &encoder.ramps, width, area };
+
+    // Большой кадр делится на полосы между ядрами.
+    let pixels = &mut pixels[area.top * width..area.bottom * width];
+    let threads = if (area.right - area.left) * (area.bottom - area.top) < 200_000 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(16))
+    };
+    if threads == 1 {
+        frame.band(area.top, pixels);
+        return;
+    }
+    let rows = (area.bottom - area.top).div_ceil(threads * 2).max(1);
+    let bands = std::sync::Mutex::new(pixels.chunks_mut(rows * width).enumerate());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let next = bands.lock().expect("полосы кадра").next();
+                    let Some((n, band)) = next else { break };
+                    frame.band(area.top + n * rows, band);
+                }
+            });
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Color, Rect, Scene, TextEngine};
+
+    /// Перерисованная часть должна дать ровно тот же кадр, что и полная отрисовка.
+    #[test]
+    fn partial_redraw_equals_full_one() {
+        let mut engine = TextEngine::new();
+        let mut scene = |x: f32| {
+            let mut s = Scene::new();
+            s.rect(Rect::new(0.0, 0.0, 300.0, 200.0), [12.0; 4], Color::rgba(200, 220, 255, 200));
+            s.shadow(Rect::new(x, 40.0, 60.0, 60.0), 8.0, 16.0, Color::rgba(0, 0, 0, 120));
+            s.rect(Rect::new(x, 40.0, 60.0, 60.0), [8.0; 4], Color::rgb(200, 30, 90));
+            s.rect(Rect::new(10.0, 150.0, 280.0, 30.0), [4.0; 4], Color::rgba(0, 90, 0, 90));
+            let mut e = Encoder::new();
+            e.encode(&s, 1.0, &mut engine);
+            e
+        };
+        let (first, second) = (scene(30.0), scene(90.0));
+        let white = [1.0; 4];
+        let mut partial = Bitmap { width: 300, height: 200, data: Vec::new() };
+        let mut full = partial.clone();
+        render(&first, white, &mut partial, None);
+        let area = damage(&first.instances, &second.instances, 300, 200).unwrap();
+        assert!(area.right - area.left < 200 && area.bottom < 150, "{area:?}");
+        render(&second, white, &mut partial, Some(area));
+        render(&second, white, &mut full, None);
+        assert!(partial == full);
+        assert_eq!(damage(&first.instances, &first.instances, 300, 200), None);
+    }
+}

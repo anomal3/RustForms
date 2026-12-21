@@ -7,11 +7,13 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
-    keyboard::{KeyCode, ModifiersState, PhysicalKey},
+    keyboard::{ModifiersState, PhysicalKey},
     window::{Window, WindowId},
 };
 
-use crate::{Application, Key, Modifiers, Point, forms::PendingForm};
+use rustforms_platform::input::{key_name, map_key, modifiers};
+
+use crate::{Application, Modifiers, Point, forms::PendingForm};
 
 pub type RunError = Box<dyn Error>;
 
@@ -59,7 +61,7 @@ fn paint(open: &mut Open) -> Result<(), RunError> {
     open.form.form.render(&mut pixmap, open.window.scale_factor() as f32);
     open.surface.resize(width, height)?;
     let mut buffer = open.surface.buffer_mut()?;
-    for (target, p) in buffer.iter_mut().zip(pixmap.data().chunks_exact(4)) {
+    for (target, p) in buffer.iter_mut().zip(pixmap.data().as_chunks::<4>().0) {
         *target = u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]);
     }
     buffer.present()?;
@@ -187,43 +189,8 @@ impl Host {
     }
 
     fn mods(&self) -> Modifiers {
-        let command = if cfg!(target_os = "macos") {
-            self.modifiers.super_key()
-        } else {
-            // Ctrl+Alt — это AltGr, им набирают символы.
-            self.modifiers.control_key() && !self.modifiers.alt_key()
-        };
-        Modifiers { shift: self.modifiers.shift_key(), command }
+        modifiers(self.modifiers)
     }
-}
-
-/// `KeyA` → `A`, `Digit1` → `1`; остальные имена как есть (`Enter`, `ArrowUp`, `F5`).
-fn key_name(code: KeyCode) -> String {
-    let name = format!("{code:?}");
-    name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit")).unwrap_or(&name).to_owned()
-}
-
-/// Сочетания определяются по физической клавише, чтобы работать в русской раскладке.
-fn map_key(code: KeyCode, mods: Modifiers) -> Option<Key> {
-    Some(match code {
-        KeyCode::ArrowLeft => Key::Left,
-        KeyCode::ArrowRight => Key::Right,
-        KeyCode::ArrowUp => Key::Up,
-        KeyCode::ArrowDown => Key::Down,
-        KeyCode::Escape => Key::Escape,
-        KeyCode::Home => Key::Home,
-        KeyCode::End => Key::End,
-        KeyCode::Backspace => Key::Backspace,
-        KeyCode::Delete => Key::Delete,
-        KeyCode::Enter | KeyCode::NumpadEnter => Key::Enter,
-        KeyCode::Space => Key::Space,
-        KeyCode::Tab => Key::Tab,
-        KeyCode::KeyA if mods.command => Key::SelectAll,
-        KeyCode::KeyC if mods.command => Key::Copy,
-        KeyCode::KeyX if mods.command => Key::Cut,
-        KeyCode::KeyV if mods.command => Key::Paste,
-        _ => return None,
-    })
 }
 
 impl ApplicationHandler for Host {

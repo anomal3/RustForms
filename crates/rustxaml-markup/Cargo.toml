@@ -1,0 +1,4 @@
+[package]
+name = "rustxaml-markup"
+version.workspace = true
+edition.workspace = true

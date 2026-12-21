@@ -142,10 +142,25 @@ final class Designer {
         }, project.getDisposed());
     }
 
+    /** Просмотр разметки RustXaml лежит рядом с дизайнером; null — не найден. */
+    static String previewExecutable() {
+        String designer = knownExecutable();
+        if (designer == null) {
+            return null;
+        }
+        Path preview = Path.of(designer).resolveSibling(SystemInfo.isWindows ? "rustxaml-preview.exe" : "rustxaml-preview");
+        return Files.isRegularFile(preview) ? preview.toString() : null;
+    }
+
     /** Команда дизайнера без окна ({@code new}, {@code project}); возвращает путь к .rfrm. */
     static VirtualFile create(Project project, String... args) {
-        String executable = executable(project);
+        return run(project, executable(project), args);
+    }
+
+    /** Выполняет команду, которая печатает путь к созданному файлу. */
+    static VirtualFile run(Project project, String executable, String... args) {
         if (executable == null) {
+            notify(project, "Не найдена программа плагина: пересоберите его (build.ps1)", NotificationType.ERROR);
             return null;
         }
         List<String> command = new ArrayList<>();

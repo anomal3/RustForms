@@ -35,6 +35,11 @@ public final class Session implements AutoCloseable {
 
     /** Ответы приходят в поток интерфейса в том же порядке, что и команды. */
     public void send(JsonObject request, Consumer<JsonObject> reply) {
+        ask(request, answer -> SwingUtilities.invokeLater(() -> reply.accept(answer)));
+    }
+
+    /** То же, но ответ приходит в рабочий поток: его можно ждать, не занимая интерфейс. */
+    public void ask(JsonObject request, Consumer<JsonObject> reply) {
         if (worker.isShutdown()) {
             return;
         }
@@ -54,8 +59,7 @@ public final class Session implements AutoCloseable {
                 answer = new JsonObject();
                 answer.addProperty("error", "Нет связи с дизайнером: " + e.getMessage());
             }
-            JsonObject result = answer;
-            SwingUtilities.invokeLater(() -> reply.accept(result));
+            reply.accept(answer);
         });
     }
 

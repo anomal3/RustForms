@@ -19,6 +19,18 @@ pub fn ensure_handler(
     handler: &str,
     event: Event,
 ) -> Result<Inserted, Error> {
+    let signature = format!("fn {handler}(&mut self, ui: &mut Ui, e: &{})", event.args());
+    ensure_method(source, form, handler, &signature, "let _ = (ui, e);")
+}
+
+/// Дописывает метод в `impl` структуры, если его там ещё нет.
+pub fn ensure_method(
+    source: &str,
+    form: &str,
+    handler: &str,
+    signature: &str,
+    body_line: &str,
+) -> Result<Inserted, Error> {
     identifier(handler)?;
     let bom = if source.starts_with('\u{feff}') { "\u{feff}" } else { "" };
     let body = &source[bom.len()..];
@@ -57,11 +69,8 @@ pub fn ensure_handler(
 
     let eol = if body.contains("\r\n") { "\r\n" } else { "\n" };
     let stub = [
-        format!(
-            "    fn {handler}(&mut self, ui: &mut Ui, e: &{}) {{",
-            event.args()
-        ),
-        "        let _ = (ui, e);".to_owned(),
+        format!("    {signature} {{"),
+        format!("        {body_line}"),
         "    }".to_owned(),
     ]
     .join(eol);
@@ -82,7 +91,7 @@ pub fn ensure_handler(
             (trimmed, "", text)
         }
     };
-    let inside = text.find("let _").unwrap_or(0);
+    let inside = text.find(body_line).unwrap_or(0);
     let line = head.matches('\n').count() + text[..inside].matches('\n').count() + 1;
     Ok(Inserted {
         source: Some(format!("{bom}{head}{text}{tail}")),

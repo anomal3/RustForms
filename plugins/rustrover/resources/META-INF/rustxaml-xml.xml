@@ -1,0 +1,11 @@
+<!-- Подключается, когда в IDE есть поддержка XML: подсветка .xaml берётся оттуда. -->
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="XML" extensions="xaml"/>
+        <externalAnnotator language="XML" implementationClass="dev.rustforms.rustrover.XamlAnnotator"/>
+        <completion.contributor language="XML" order="first"
+                                implementationClass="dev.rustforms.rustrover.XamlCompletion"/>
+        <typedHandler implementation="dev.rustforms.rustrover.XamlCompletion$Typed"/>
+        <daemon.highlightInfoFilter implementation="dev.rustforms.rustrover.XamlAnnotator$Filter"/>
+    </extensions>
+</idea-plugin>

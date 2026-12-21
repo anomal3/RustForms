@@ -1,0 +1,9 @@
+<UserControl x:Class="Card" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <x:Members><x:Property Name="Title" Type="Text" Default="Без имени"/></x:Members>
+  <Border Style="{StaticResource CardStyle}" Padding="8" Tapped="tapped">
+    <StackPanel Orientation="Horizontal" Spacing="8">
+      <TextBlock x:Name="Caption" Text="{TemplateBinding Title}"/>
+      <TextBlock x:Name="Count" Text="0"/>
+    </StackPanel>
+  </Border>
+</UserControl>

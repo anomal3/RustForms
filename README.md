@@ -10,6 +10,21 @@ fn button1_click(&mut self, _ui: &mut Ui, _e: &ClickArgs) {
 
 ![Дизайнер форм](docs/designer.png)
 
+## RustXaml: окна с разметкой XAML
+
+Второй фреймворк в этом же репозитории — «WPF на Rust»: разметка, стили, шаблоны, привязки и темы в духе WinUI 3, отрисовка видеокартой, живой просмотр в RustRover. Не зависит от RustForms: выбирайте то, что ближе.
+
+| | |
+|---|---|
+| ![RustXaml, тёмная тема](docs/xaml-dark.png) | ![RustXaml, светлая тема](docs/xaml-light.png) |
+
+```xml
+<TextBox Text="{Binding Name}"/>
+<Button Content="Сохранить" Style="{StaticResource AccentButtonStyle}" Click="save_click"/>
+```
+
+Подробно: **[docs/rustxaml.md](docs/rustxaml.md)**. Примеры: `cargo run -p xaml-gallery`, `cargo run -p xaml-todo`. Дальше эта страница — о RustForms.
+
 > Проект на ранней стадии: API ещё меняется.
 
 ## Возможности
@@ -340,20 +355,26 @@ crates/rustforms            библиотека: окно, контролы, с
 crates/rustforms-macros     #[derive(Control)]
 crates/rustforms-model      формат .rfrm, генератор кода, вставка обработчиков
 crates/rustforms-designer   дизайнер: окно и режим serve
+crates/rustforms-platform   общее для обоих фреймворков: текст, клавиши, диалоги, буфер обмена
+crates/rustxaml             RustXaml: дерево, компоновка, привязки, стили, контролы, окна
+crates/rustxaml-render      отрисовка видеокартой и процессором по одним формулам
+crates/rustxaml-markup      разбор и проверка XAML, описание типов, подсказки
+crates/rustxaml-macros      #[xaml], #[derive(ViewModel)], #[commands]
+crates/rustxaml-preview     живой просмотр, создание окон и проектов
 plugins/rustrover           плагин RustRover (Java)
 plugins/visualstudio        расширение Visual Studio (C#)
-examples/                   hello, custom, dialogs
+examples/                   hello, custom, dialogs, xaml-gallery, xaml-todo
 ```
 
 Проверка: `cargo test` и `cargo clippy --all-targets`.
 
-Внутри: `winit` (окна), `tiny-skia` и `softbuffer` (рисование), `cosmic-text` (текст), `egui` (панели отдельного дизайнера).
+Внутри: `winit` (окна), `tiny-skia` и `softbuffer` (рисование), `cosmic-text` (текст), `egui` (панели отдельного дизайнера), `wgpu` (отрисовка RustXaml).
 
 ## Чего пока нет
 
 - Свободный ввод в `ComboBox`, перенос по словам в многострочном поле, выбор нескольких строк, таблицы и деревья.
 - Значки и горячие клавиши меню, контекстное меню, панель инструментов.
-- Стили и темы, привязка данных, разметка в духе XAML.
+- Стили и темы, привязка данных, разметка: это есть в RustXaml.
 - Ввод через IME (китайский, японский), доступность для экранных дикторов.
 - Мигание курсора и контекстное меню в поле ввода.
 - Выделение нескольких контролов в дизайнере.

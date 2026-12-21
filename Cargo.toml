@@ -3,11 +3,19 @@ resolver = "3"
 members = [
     "crates/rustforms",
     "crates/rustforms-macros",
+    "crates/rustforms-platform",
     "crates/rustforms-model",
     "crates/rustforms-designer",
+    "crates/rustxaml",
+    "crates/rustxaml-macros",
+    "crates/rustxaml-markup",
+    "crates/rustxaml-preview",
+    "crates/rustxaml-render",
     "examples/hello",
     "examples/custom",
     "examples/dialogs",
+    "examples/xaml-gallery",
+    "examples/xaml-todo",
 ]
 
 [workspace.package]
