@@ -22,6 +22,7 @@ members = [
 [workspace.package]
 version = "0.13.0"
 edition = "2024"
+license = "MIT-0"
 
 # Без оптимизации зависимостей отрисовка в отладочной сборке заметно тормозит.
 [profile.dev.package."*"]
