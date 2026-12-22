@@ -37,6 +37,19 @@ const POLL: Duration = Duration::from_millis(30);
 const FRAME: Duration = Duration::from_millis(16);
 /// Как часто сверять тему и масштаб стола.
 const DESKTOP_CHECK: Duration = Duration::from_secs(2);
+/// Окно, занятое работой дольше этой доли времени, пишет в журнал, на что оно уходит.
+const BUSY_REPORT: Duration = Duration::from_secs(10);
+const BUSY_SHARE: f64 = 0.1;
+
+/// На что уходит время окна (журнал при занятости, см. [`BUSY_SHARE`]).
+#[derive(Default)]
+struct Stats {
+    tick: Duration,
+    scene: Duration,
+    paint: Duration,
+    frames: u32,
+    pixels: u64,
+}
 
 /// Показывает окно и работает, пока его не закроют.
 pub fn run<W: XamlWindow>(window: W) -> Result<(), RunError> {
@@ -97,6 +110,7 @@ struct Open {
     /// Стол не принял прошлый кадр: показать окно целиком ещё раз.
     unshown: bool,
     running: bool,
+    stats: Stats,
 }
 
 struct Runtime {
@@ -104,6 +118,8 @@ struct Runtime {
     desktop: fossai::Desktop,
     started: Instant,
     checked: Instant,
+    /// Когда окна последний раз отчитались о занятости.
+    reported: Instant,
     /// Закрытые окна и согласился ли пользователь.
     closed: Vec<(Native, bool)>,
 }
@@ -131,7 +147,11 @@ impl Open {
     }
 
     fn paint(&mut self) {
+        let started = Instant::now();
         let scene = self.host.scene();
+        let built = Instant::now();
+        self.stats.scene += built - started;
+        self.stats.frames += 1;
         let (width, height) = self.window.size();
         let scale = self.scale();
         let rgb = fossai::desktop().is_none_or(|d| d.rgb);
@@ -146,11 +166,14 @@ impl Open {
         );
         // Только изменившиеся прямоугольники: таблица, где сменилось одно число, не
         // гонит через стол всё окно.
+        self.stats.paint += built.elapsed();
         if self.unshown {
+            self.stats.pixels += u64::from(width) * u64::from(height);
             self.unshown = !self.window.commit(0, 0, width, height);
             return;
         }
         for (x, y, w, h) in drawn {
+            self.stats.pixels += u64::from(w) * u64::from(h);
             if !self.window.commit(x, y, w, h) {
                 self.unshown = true;
             }
@@ -260,7 +283,14 @@ impl Open {
 
 impl Runtime {
     fn new(desktop: fossai::Desktop) -> Self {
-        Self { windows: Vec::new(), desktop, started: Instant::now(), checked: Instant::now(), closed: Vec::new() }
+        Self {
+            windows: Vec::new(),
+            desktop,
+            started: Instant::now(),
+            checked: Instant::now(),
+            reported: Instant::now(),
+            closed: Vec::new(),
+        }
     }
 
     fn create(
@@ -323,6 +353,7 @@ impl Runtime {
             mods: 0,
             unshown: true,
             running: false,
+            stats: Stats::default(),
         };
         open.sync();
         open.paint();
@@ -373,11 +404,34 @@ impl Runtime {
             open.host.run_posted();
             let due = open.host.next_wakeup().is_some_and(|t| t <= time);
             if input || open.running || due {
+                let started = Instant::now();
                 open.running = open.host.tick(time);
+                open.stats.tick += started.elapsed();
             }
             running |= open.running;
         }
         self.settle()?;
+        if self.reported.elapsed() >= BUSY_REPORT {
+            let span = self.reported.elapsed();
+            self.reported = Instant::now();
+            for open in &mut self.windows {
+                let stats = std::mem::take(&mut open.stats);
+                let busy = stats.tick + stats.scene + stats.paint;
+                if busy.as_secs_f64() > span.as_secs_f64() * BUSY_SHARE {
+                    println!(
+                        "rustxaml: '{}' busy {:.0}% of {:.0} s: tick {} ms, scene {} ms, paint {} ms, {} frame(s), {} kpx",
+                        open.title,
+                        busy.as_secs_f64() * 100.0 / span.as_secs_f64(),
+                        span.as_secs_f64(),
+                        stats.tick.as_millis(),
+                        stats.scene.as_millis(),
+                        stats.paint.as_millis(),
+                        stats.frames,
+                        stats.pixels / 1000
+                    );
+                }
+            }
+        }
         Ok(running)
     }
 
