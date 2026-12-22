@@ -108,7 +108,7 @@ impl Default for TextEngine {
 
 impl TextEngine {
     pub fn new() -> Self {
-        let fonts = FontSystem::new();
+        let fonts = rustforms_platform::text::system_fonts();
         let installed = |name: &str| {
             fonts.db().faces().any(|f| f.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)))
         };

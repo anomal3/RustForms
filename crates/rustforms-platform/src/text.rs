@@ -10,6 +10,34 @@ pub const FAMILY: Family<'static> = Family::Name("Segoe UI");
 #[cfg(not(windows))]
 pub const FAMILY: Family<'static> = Family::SansSerif;
 
+/// Шрифты FossAi: TrueType системы, первым — шрифт интерфейса.
+#[cfg(target_os = "freeos")]
+pub const FOSSAI_FONTS: [&str; 4] = [
+    "/usr/share/fonts/fossai/Inter.ttf",
+    "/usr/share/fonts/fossai/DejaVuSans.ttf",
+    "/usr/share/fonts/fossai/JetBrainsMono.ttf",
+    "/usr/share/fonts/fossai/DejaVuSansMono.ttf",
+];
+
+/// Шрифты системы. В FossAi — её TrueType (Inter, DejaVu, JetBrains Mono) без поиска по
+/// каталогам и fontconfig: ни памяти, ни времени на шрифты, которыми окно не пишет.
+pub fn system_fonts() -> FontSystem {
+    #[cfg(target_os = "freeos")]
+    {
+        let mut db = cosmic_text::fontdb::Database::new();
+        for path in FOSSAI_FONTS {
+            // Нет файла — шрифт просто не участвует; текст возьмёт следующий.
+            let _ = db.load_font_file(path);
+        }
+        db.set_sans_serif_family("Inter");
+        db.set_monospace_family("JetBrains Mono");
+        db.set_serif_family("DejaVu Sans");
+        FontSystem::new_with_locale_and_db("ru-RU".into(), db)
+    }
+    #[cfg(not(target_os = "freeos"))]
+    FontSystem::new()
+}
+
 /// Шрифты и раскладка текста. Все размеры снаружи — в логических пикселях.
 pub struct TextSystem {
     pub fonts: FontSystem,
@@ -38,7 +66,7 @@ impl Default for TextSystem {
 
 impl TextSystem {
     pub fn new() -> Self {
-        Self { fonts: FontSystem::new(), cache: SwashCache::new(), style: FontStyle::default() }
+        Self { fonts: system_fonts(), cache: SwashCache::new(), style: FontStyle::default() }
     }
 
     /// Раскладка в физических пикселях: `scale` — масштаб экрана.

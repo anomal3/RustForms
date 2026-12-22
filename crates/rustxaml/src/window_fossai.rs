@@ -1,0 +1,450 @@
+//! Настоящие окна в FossAi: окна стола FossAi вместо winit.
+//!
+//! Цикл как у программ на `mini_ui`: очередь событий окна спрашивается раз в 30 мс (16 мс, пока
+//! идёт переход), кадр рисует процессор прямо в поверхность окна и показывает только
+//! изменившийся прямоугольник. Программа живёт, пока открыто её главное окно, — служб и
+//! потоков в простое нет.
+
+use std::{error::Error, time::{Duration, Instant}};
+
+use rustforms_platform::{
+    fossai::{
+        self, BUTTON_MIDDLE, BUTTON_RIGHT, Cursor, WIN_CLOSE, WIN_FOCUS, WIN_KEY, WIN_KEY_NAMED, WIN_KEYUP, WIN_LEAVE,
+        WIN_MOD_ALT, WIN_MOD_CTRL, WIN_MODS, WIN_MOVE, WIN_OWNER_CENTER, WIN_OWNER_MODAL, WIN_POINTER, WIN_RELEASE,
+        WIN_RESIZE, WIN_STYLE_RESIZABLE, WIN_WHEEL, WinEvent,
+    },
+    input::{fossai_key, fossai_modifiers},
+};
+use rustxaml_markup::schema::p;
+use rustxaml_render::{Canvas, Color};
+
+use crate::{
+    host::{Host, XamlWindow, engine},
+    window_handle::Request,
+};
+
+pub type RunError = Box<dyn Error>;
+
+/// Окно системы глазами дерева: номер окна стола.
+pub(crate) type Native = i64;
+
+type Finish = Box<dyn FnOnce(&mut dyn std::any::Any, &mut dyn std::any::Any, bool)>;
+
+/// Сколько ждать стола при открытии окна: при загрузке он занят.
+const OPEN_PATIENCE_S: u64 = 30;
+/// Как часто спрашивать очередь событий в покое и во время переходов.
+const POLL: Duration = Duration::from_millis(30);
+const FRAME: Duration = Duration::from_millis(16);
+/// Как часто сверять тему и масштаб стола.
+const DESKTOP_CHECK: Duration = Duration::from_secs(2);
+
+/// Показывает окно и работает, пока его не закроют.
+pub fn run<W: XamlWindow>(window: W) -> Result<(), RunError> {
+    let desktop = fossai::desktop().ok_or("rustxaml: на этой машине нет графики")?;
+    let mut runtime = Runtime::new(desktop);
+    let main = runtime.create(Box::new(Host::new(window)), None, false, None)?;
+    runtime.settle()?;
+    loop {
+        let input = runtime.pump();
+        if !runtime.windows.iter().any(|o| o.window.id() == main) {
+            return Ok(());
+        }
+        let running = runtime.advance(input)?;
+        std::thread::sleep(if running { FRAME } else { POLL });
+    }
+}
+
+/// Сообщение или вопрос «Да / Нет» отдельным окном над `owner`: возвращается после закрытия.
+pub(crate) fn message(owner: Native, title: &str, text: &str, yes_no: bool) -> bool {
+    let Some(desktop) = fossai::desktop() else { return false };
+    let mut dialog = crate::message::MessageWindow::load();
+    dialog.vm.text = text.to_owned();
+    dialog.vm.yes_no = yes_no;
+    dialog.window.set_title(title);
+    let mut runtime = Runtime::new(desktop);
+    let Ok(id) = runtime.create(Box::new(Host::new(dialog)), Some(owner), true, None) else { return false };
+    if runtime.settle().is_err() {
+        return false;
+    }
+    loop {
+        let input = runtime.pump();
+        if let Some(&(_, accepted)) = runtime.closed.iter().find(|c| c.0 == id) {
+            return accepted;
+        }
+        match runtime.advance(input) {
+            Ok(running) => std::thread::sleep(if running { FRAME } else { POLL }),
+            Err(_) => return false,
+        }
+        if let Some(&(_, accepted)) = runtime.closed.iter().find(|c| c.0 == id) {
+            return accepted;
+        }
+    }
+}
+
+struct Open {
+    /// `WebView` и `MediaElement`: движка страниц в FossAi нет — на их месте рамка с адресом.
+    webs: crate::web::Webs,
+    window: fossai::Window,
+    canvas: Canvas,
+    host: Box<Host>,
+    parent: Option<Native>,
+    modal: bool,
+    finish: Option<Finish>,
+    title: String,
+    limits: ((u32, u32), (u32, u32)),
+    /// Маска `WIN_MOD_*` последнего события.
+    mods: i32,
+    /// Стол не принял прошлый кадр: показать окно целиком ещё раз.
+    unshown: bool,
+    running: bool,
+}
+
+struct Runtime {
+    windows: Vec<Open>,
+    desktop: fossai::Desktop,
+    started: Instant,
+    checked: Instant,
+    /// Закрытые окна и согласился ли пользователь.
+    closed: Vec<(Native, bool)>,
+}
+
+fn cursor(kind: u8) -> Cursor {
+    match kind {
+        1 => Cursor::Hand,
+        2 => Cursor::Text,
+        3 => Cursor::ResizeEw,
+        4 => Cursor::ResizeNs,
+        5 | 6 => Cursor::Move,
+        7 => Cursor::NotAllowed,
+        _ => Cursor::Arrow,
+    }
+}
+
+/// Размер в точках макета: 0 — без предела.
+fn limit(value: f32) -> u32 {
+    if value.is_finite() && value > 0.0 { value.round() as u32 } else { 0 }
+}
+
+impl Open {
+    fn scale(&self) -> f32 {
+        self.host.tree.borrow().scale
+    }
+
+    fn paint(&mut self) {
+        let scene = self.host.scene();
+        let (width, height) = self.window.size();
+        let scale = self.scale();
+        let rgb = fossai::desktop().is_none_or(|d| d.rgb);
+        let drawn = self.canvas.draw_into(
+            &scene,
+            Color::WHITE,
+            &mut engine().borrow_mut(),
+            scale,
+            (width, height),
+            self.window.pixels(),
+            rgb,
+        );
+        let (x, y, w, h) = if self.unshown { (0, 0, width, height) } else {
+            match drawn {
+                Some(area) => area,
+                None => return,
+            }
+        };
+        self.unshown = !self.window.commit(x, y, w, h);
+    }
+
+    /// Переносит в окно стола то, что изменилось в дереве.
+    fn sync(&mut self) {
+        self.webs.sync(&self.window, &mut self.host.tree.borrow_mut());
+        let tree = self.host.tree.borrow();
+        let root = tree.root.expect("окно создано");
+        let title = tree.text(root, p::Title);
+        if *title != *self.title {
+            self.window.set_title(&title);
+            self.title = title.to_string();
+        }
+        let limits = (
+            (limit(tree.number(root, p::MinWidth)), limit(tree.number(root, p::MinHeight))),
+            (limit(tree.number(root, p::MaxWidth)), limit(tree.number(root, p::MaxHeight))),
+        );
+        if limits != self.limits {
+            self.window.set_limits(limits.0, limits.1);
+            self.limits = limits;
+        }
+        let under = tree.input.pressed.or(tree.input.hover.first().copied());
+        let border = under.filter(|&id| tree[id].ty == rustxaml_markup::schema::T::GridSplitter);
+        let icon = border
+            .map(|id| if tree.splits_columns(id) { Cursor::ResizeEw } else { Cursor::ResizeNs })
+            .or_else(|| {
+                under
+                    .and_then(|id| tree.ancestors(id).find(|&n| tree.is_set(n, p::Cursor)))
+                    .map(|n| cursor(tree.option(n, p::Cursor)))
+            })
+            .or_else(|| {
+                // Как в Windows: над полем ввода — курсор текста.
+                under.filter(|&id| tree.edit(id).is_some()).map(|_| Cursor::Text)
+            })
+            .unwrap_or(Cursor::Arrow);
+        drop(tree);
+        self.window.set_cursor(icon);
+    }
+
+    /// Событие окна стола. `true` — окно просят закрыть.
+    fn event(&mut self, event: WinEvent) -> bool {
+        let scale = self.scale();
+        let point = |e: &WinEvent| (e.x as f32 / scale, e.y as f32 / scale);
+        let host = &mut self.host;
+        match event.kind {
+            WIN_CLOSE => return true,
+            WIN_RESIZE => {
+                let (w, h) = (event.x.max(1) as u32, event.y.max(1) as u32);
+                if self.window.resize(w, h) {
+                    host.resize(w as f32 / scale, h as f32 / scale, scale);
+                    self.unshown = true;
+                }
+            }
+            WIN_MOVE => {
+                let (x, y) = point(&event);
+                host.mouse_move(x, y);
+            }
+            WIN_LEAVE => host.mouse_leave(),
+            WIN_MODS => {
+                self.mods = event.code as i32;
+                host.set_modifiers(fossai_modifiers(self.mods));
+            }
+            WIN_POINTER => {
+                let (x, y) = point(&event);
+                host.mouse_move(x, y);
+                match event.code {
+                    BUTTON_RIGHT => host.right_click(),
+                    BUTTON_MIDDLE => {}
+                    _ => host.mouse_down(),
+                }
+            }
+            WIN_RELEASE if event.code & 1 != 0 => {
+                let (x, y) = point(&event);
+                host.mouse_move(x, y);
+                host.mouse_up();
+            }
+            WIN_WHEEL => host.wheel(event.x as f32 * 3.0),
+            WIN_KEY | WIN_KEYUP => {
+                self.mods = event.x;
+                let mods = fossai_modifiers(self.mods);
+                host.set_modifiers(mods);
+                let (key, name) = fossai_key(event.code, event.x, event.y.max(0) as u32);
+                if event.kind == WIN_KEYUP {
+                    host.key_up(key, &name);
+                } else {
+                    host.key_down(key, &name);
+                    let ctrl = self.mods & WIN_MOD_CTRL != 0;
+                    let alt = self.mods & WIN_MOD_ALT != 0;
+                    // AltGr европейских раскладок приходит как Ctrl+Alt и печатает знак.
+                    let printable = event.code >= 32 && event.code != 127 && event.code < WIN_KEY_NAMED;
+                    if printable && (!ctrl || alt) && (!alt || ctrl)
+                        && let Some(c) = char::from_u32(event.code)
+                    {
+                        host.text_input(c.encode_utf8(&mut [0; 4]));
+                    }
+                }
+            }
+            WIN_FOCUS if event.code == 0 => host.focus_lost(),
+            _ => {}
+        }
+        false
+    }
+}
+
+impl Runtime {
+    fn new(desktop: fossai::Desktop) -> Self {
+        Self { windows: Vec::new(), desktop, started: Instant::now(), checked: Instant::now(), closed: Vec::new() }
+    }
+
+    fn create(
+        &mut self,
+        mut host: Box<Host>,
+        parent: Option<Native>,
+        modal: bool,
+        finish: Option<Finish>,
+    ) -> Result<Native, RunError> {
+        let scale = self.desktop.scale;
+        let (screen_w, screen_h) = self.desktop.screen;
+        let (title, size, resizable) = {
+            let mut tree = host.tree.borrow_mut();
+            let root = tree.root.expect("окно создано");
+            let fit = tree.option(root, p::SizeToContent);
+            if fit != 0 {
+                let size = tree.wanted_size((screen_w as f32 / scale, screen_h as f32 / scale));
+                if fit != 3 {
+                    tree.size.0 = size.0;
+                }
+                if fit != 2 {
+                    tree.size.1 = size.1;
+                }
+            }
+            (tree.text(root, p::Title).to_string(), tree.size, tree.option(root, p::ResizeMode) == 0)
+        };
+        // Окно не больше экрана: поля под рамку и панель задач.
+        let width = ((size.0 * scale).round() as u32).min(screen_w.saturating_sub((40.0 * scale) as u32)).max(64);
+        let height = ((size.1 * scale).round() as u32).min(screen_h.saturating_sub((96.0 * scale) as u32)).max(48);
+        let window = fossai::Window::open(&title, width, height, OPEN_PATIENCE_S)
+            .map_err(|code| format!("rustxaml: стол не дал окна (код {code})"))?;
+        if resizable {
+            window.set_style(WIN_STYLE_RESIZABLE);
+        }
+        if let Some(owner) = parent {
+            window.set_owner(owner, if modal { WIN_OWNER_MODAL | WIN_OWNER_CENTER } else { WIN_OWNER_CENTER });
+        }
+        let id = window.id();
+        {
+            let mut tree = host.tree.borrow_mut();
+            tree.window = Some(id);
+            tree.backdrop = false;
+            tree.input.clipboard.connect();
+            tree.forced_dark = Some(self.desktop.dark);
+            tree.input.theme_changed = true;
+        }
+        let (w, h) = window.size();
+        host.resize(w as f32 / scale, h as f32 / scale, scale);
+        host.tick(self.started.elapsed().as_secs_f64());
+        let mut open = Open {
+            window,
+            canvas: Canvas::new(),
+            host,
+            parent,
+            modal,
+            finish,
+            webs: Default::default(),
+            title,
+            limits: ((0, 0), (0, 0)),
+            mods: 0,
+            unshown: true,
+            running: false,
+        };
+        open.sync();
+        open.paint();
+        self.windows.push(open);
+        Ok(id)
+    }
+
+    fn find(&mut self, id: Native) -> Option<&mut Open> {
+        self.windows.iter_mut().find(|o| o.window.id() == id)
+    }
+
+    /// Разбирает очереди событий всех окон. `true` — был ввод.
+    fn pump(&mut self) -> bool {
+        let mut any = false;
+        let ids: Vec<Native> = self.windows.iter().map(|o| o.window.id()).collect();
+        for id in ids {
+            // Пока над окном диалог, его ввод не принимается (стол и так его не отдаёт).
+            let blocked = self.windows.iter().any(|o| o.parent == Some(id) && o.modal);
+            loop {
+                let Some(open) = self.find(id) else { break };
+                let Some(event) = open.window.next_event() else { break };
+                any = true;
+                if blocked && event.kind != WIN_RESIZE && event.kind != WIN_CLOSE {
+                    continue;
+                }
+                if open.event(event) {
+                    self.close(id);
+                    break;
+                }
+            }
+        }
+        any
+    }
+
+    /// Время, таймеры, работа из других потоков, просьбы окон и кадры. `true` — идёт
+    /// переход: следующий кадр нужен скоро.
+    fn advance(&mut self, input: bool) -> Result<bool, RunError> {
+        let time = self.started.elapsed().as_secs_f64();
+        if self.checked.elapsed() >= DESKTOP_CHECK {
+            self.checked = Instant::now();
+            self.check_desktop();
+        }
+        let mut running = false;
+        for open in &mut self.windows {
+            for (node, event, text) in open.webs.take_events() {
+                open.host.web_event(node, event, text);
+            }
+            open.host.run_posted();
+            let due = open.host.next_wakeup().is_some_and(|t| t <= time);
+            if input || open.running || due {
+                open.running = open.host.tick(time);
+            }
+            running |= open.running;
+        }
+        self.settle()?;
+        Ok(running)
+    }
+
+    /// Тема и масштаб стола сменились на ходу.
+    fn check_desktop(&mut self) {
+        let Some(fresh) = fossai::desktop() else { return };
+        let (dark, scale) = (fresh.dark != self.desktop.dark, fresh.scale != self.desktop.scale);
+        self.desktop = fresh;
+        for open in &mut self.windows {
+            if dark {
+                let mut tree = open.host.tree.borrow_mut();
+                tree.forced_dark = Some(fresh.dark);
+                tree.input.theme_changed = true;
+            }
+            if scale {
+                let (w, h) = open.window.size();
+                open.host.resize(w as f32 / fresh.scale, h as f32 / fresh.scale, fresh.scale);
+                open.unshown = true;
+            }
+            if dark || scale {
+                open.host.tick(self.started.elapsed().as_secs_f64());
+            }
+        }
+    }
+
+    fn close(&mut self, id: Native) {
+        let Some(open) = self.find(id) else { return };
+        if !open.host.try_close() {
+            return;
+        }
+        // Диалоги окна уходят вместе с ним.
+        let children: Vec<Native> =
+            self.windows.iter().filter(|o| o.parent == Some(id) && o.modal).map(|o| o.window.id()).collect();
+        self.windows.retain(|o| !children.contains(&o.window.id()));
+        let Some(at) = self.windows.iter().position(|o| o.window.id() == id) else { return };
+        let mut closed = self.windows.remove(at);
+        let accepted = closed.host.tree.borrow().accepted;
+        self.closed.push((id, accepted));
+        if let Some(parent) = closed.parent.and_then(|p| self.find(p)) {
+            if let Some(finish) = closed.finish.take()
+                && let (Some(me), Some(dialog)) = (parent.host.window_any(), closed.host.window_any())
+            {
+                finish(me, dialog, accepted);
+            }
+            parent.host.settle();
+        }
+    }
+
+    /// Выполняет просьбы окон, переносит изменения в окна стола и рисует.
+    fn settle(&mut self) -> Result<(), RunError> {
+        loop {
+            let next = self.windows.iter_mut().find_map(|o| {
+                let requests = o.host.take_requests();
+                (!requests.is_empty()).then(|| (o.window.id(), requests))
+            });
+            let Some((id, requests)) = next else { break };
+            for request in requests {
+                match request {
+                    Request::Close => self.close(id),
+                    Request::Open { host, modal, finish } => {
+                        self.create(host, Some(id), modal, finish)?;
+                    }
+                }
+            }
+        }
+        for open in &mut self.windows {
+            open.sync();
+            if open.host.needs_paint() || open.unshown {
+                open.paint();
+            }
+        }
+        Ok(())
+    }
+}

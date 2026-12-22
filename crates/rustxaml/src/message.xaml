@@ -1,0 +1,15 @@
+<Window x:Class="MessageWindow" x:DataType="MessageModel" Title="Сообщение" Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        KeyDown="key">
+  <Grid RowDefinitions="Auto,Auto">
+    <TextBlock Margin="24,24,24,24" Text="{Binding Text}" TextWrapping="Wrap"/>
+    <Border Grid.Row="1" Padding="24,16" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button Content="Да" MinWidth="96" Style="{StaticResource AccentButtonStyle}" Click="yes" Visibility="{Binding YesNo}"/>
+        <Button Content="Нет" MinWidth="96" Click="no" Visibility="{Binding YesNo}"/>
+        <Button Content="ОК" MinWidth="96" Style="{StaticResource AccentButtonStyle}" Click="yes" Visibility="{Binding !YesNo}"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

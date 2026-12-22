@@ -1,4 +1,4 @@
-//! RustXaml: окна с разметкой XAML для Windows, Linux и macOS.
+//! RustXaml: окна с разметкой XAML для Windows, Linux, macOS и FossAi.
 
 // Чтобы макросы работали и внутри самого крейта.
 extern crate self as rustxaml;
@@ -17,6 +17,8 @@ mod host;
 mod input;
 mod layout;
 mod menu;
+#[cfg(target_os = "freeos")]
+mod message;
 mod paint;
 mod rich;
 pub mod preview;
@@ -25,6 +27,11 @@ mod tree;
 mod treeview;
 mod value;
 mod web;
+#[cfg(not(target_os = "freeos"))]
+mod window;
+// FossAi: окна стола FossAi вместо winit — тот же `run`, другой цикл.
+#[cfg(target_os = "freeos")]
+#[path = "window_fossai.rs"]
 mod window;
 mod window_handle;
 

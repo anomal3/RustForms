@@ -1,6 +1,10 @@
-use std::{fmt, num::NonZeroU32, sync::Arc};
+use std::fmt;
+#[cfg(not(target_os = "freeos"))]
+use std::{num::NonZeroU32, sync::Arc};
 
+#[cfg(not(target_os = "freeos"))]
 use softbuffer::Surface;
+#[cfg(not(target_os = "freeos"))]
 use winit::window::Window;
 
 use crate::{Bitmap, Color, Scene, TextEngine, cpu, encode::{Encoder, Instance}};
@@ -26,6 +30,7 @@ pub enum Backend {
 /// Фигуры, цвета градиентов, номер атласа и фон.
 type Last = (Vec<Instance>, Vec<[u8; 4]>, u32, Color);
 
+#[cfg(not(target_os = "freeos"))]
 enum Target {
     #[cfg(feature = "gpu")]
     Gpu(Box<crate::gpu::Surface>),
@@ -37,6 +42,7 @@ enum Target {
     },
 }
 
+#[cfg(not(target_os = "freeos"))]
 /// Содержимое одного окна.
 pub struct Canvas {
     window: Arc<Window>,
@@ -46,6 +52,7 @@ pub struct Canvas {
     transparent: bool,
 }
 
+#[cfg(not(target_os = "freeos"))]
 impl Canvas {
     /// Выбирает видеокарту, а если она недоступна — процессор. Переменная среды
     /// `RUSTXAML_RENDERER` со значением `cpu` или `gpu` задаёт выбор вручную.
@@ -169,6 +176,92 @@ impl Canvas {
             }
         }
         Ok(())
+    }
+}
+
+/// FossAi: содержимое окна стола. Кадр рисует процессор прямо в поверхность окна, и
+/// только то, что изменилось с прошлого кадра.
+#[cfg(target_os = "freeos")]
+pub struct Canvas {
+    encoder: Encoder,
+    frame: Bitmap,
+    last: Option<Last>,
+}
+
+#[cfg(target_os = "freeos")]
+impl Default for Canvas {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(target_os = "freeos")]
+impl Canvas {
+    pub fn new() -> Self {
+        Self { encoder: Encoder::new(), frame: Bitmap { width: 0, height: 0, data: Vec::new() }, last: None }
+    }
+
+    pub fn backend(&self) -> Backend {
+        Backend::Cpu
+    }
+
+    pub fn description(&self) -> String {
+        "процессор".into()
+    }
+
+    pub fn is_transparent(&self) -> bool {
+        false
+    }
+
+    /// Рисует кадр `width × height` точек в `target` (строки подряд, по 4 байта: R,G,B,A при
+    /// `rgb`, иначе B,G,R,A). Ответ — изменившийся прямоугольник `(x, y, w, h)`, `None` —
+    /// кадр тот же.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_into(
+        &mut self,
+        scene: &Scene,
+        clear: Color,
+        engine: &mut TextEngine,
+        scale: f32,
+        (width, height): (u32, u32),
+        target: &mut [[u8; 4]],
+        rgb: bool,
+    ) -> Option<(u32, u32, u32, u32)> {
+        if width == 0 || height == 0 || target.len() < width as usize * height as usize {
+            return None;
+        }
+        self.encoder.encode(scene, scale, engine);
+        let encoder = &self.encoder;
+        let key = (encoder.atlas.version, clear);
+        let area = match &self.last {
+            Some((instances, ramps, version, back))
+                if (self.frame.width, self.frame.height) == (width, height)
+                    && *ramps == encoder.ramps
+                    && (*version, *back) == key =>
+            {
+                Some(cpu::damage(instances, &encoder.instances, width, height)?)
+            }
+            _ => None,
+        };
+        (self.frame.width, self.frame.height) = (width, height);
+        cpu::render(encoder, premultiplied(Color { a: 255, ..clear }), &mut self.frame, area);
+        self.last = Some((encoder.instances.clone(), encoder.ramps.clone(), key.0, key.1));
+        let (left, top, right, bottom) = match area {
+            Some(a) => (a.left, a.top, a.right.min(width as usize), a.bottom.min(height as usize)),
+            None => (0, 0, width as usize, height as usize),
+        };
+        if right <= left || bottom <= top {
+            return None;
+        }
+        let row = width as usize;
+        let source = self.frame.data.as_chunks::<4>().0;
+        for y in top..bottom {
+            let (from, to) = (y * row + left, y * row + right);
+            for (out, p) in target[from..to].iter_mut().zip(&source[from..to]) {
+                *out = if rgb { [p[0], p[1], p[2], 255] } else { [p[2], p[1], p[0], 255] };
+            }
+        }
+        Some((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
     }
 }
 

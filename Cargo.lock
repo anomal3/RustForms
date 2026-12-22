@@ -3672,6 +3672,7 @@ version = "0.13.0"
 dependencies = [
  "arboard",
  "cosmic-text",
+ "libc",
  "rfd",
  "winit",
 ]

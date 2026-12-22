@@ -241,7 +241,7 @@ pub(crate) struct Tree {
     pub folder: Option<std::path::PathBuf>,
     /// Номер окна для [`crate::Dispatcher`].
     pub key: usize,
-    pub window: Option<std::sync::Arc<winit::window::Window>>,
+    pub window: Option<crate::window::Native>,
     pub requests: Vec<crate::window_handle::Request>,
     /// Просьбы к страницам `WebView` и `MediaElement`.
     pub web_calls: Vec<(NodeId, crate::web::WebCall)>,

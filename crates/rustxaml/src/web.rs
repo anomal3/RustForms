@@ -21,7 +21,7 @@ pub(crate) struct Webs;
 
 #[cfg(not(all(feature = "web", any(windows, target_os = "macos"))))]
 impl Webs {
-    pub fn sync(&mut self, _: &winit::window::Window, tree: &mut Tree) {
+    pub fn sync<W>(&mut self, _: &W, tree: &mut Tree) {
         let _: Vec<(NodeId, WebCall)> = std::mem::take(&mut tree.web_calls);
     }
 

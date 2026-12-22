@@ -2,6 +2,7 @@
 name = "rustxaml"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 default = ["gpu"]
@@ -16,6 +17,9 @@ rustxaml-macros = { path = "../rustxaml-macros" }
 rustxaml-markup = { path = "../rustxaml-markup" }
 rustxaml-render = { path = "../rustxaml-render", default-features = false }
 unicode-segmentation = "1"
+
+# FossAi (`target_os = "freeos"`): окна стола FossAi вместо winit (`src/window_fossai.rs`).
+[target.'cfg(not(target_os = "freeos"))'.dependencies]
 winit = "0.30.13"
 
 [target.'cfg(unix)'.dependencies]
@@ -31,3 +35,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
 ] }
+
+# `target_os = "freeos"` — FossAi (цель `<арх>-unknown-freeos` со своей std).
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("freeos"))'] }

@@ -149,9 +149,15 @@ fn system_palette() -> Option<[u32; 7]> {
 }
 
 /// На Linux и macOS тему сообщает окно, см. `window.rs`.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "freeos")))]
 fn system_dark_now() -> bool {
     false
+}
+
+/// FossAi: тема стола из «Параметров».
+#[cfg(target_os = "freeos")]
+fn system_dark_now() -> bool {
+    rustforms_platform::fossai::dark()
 }
 
 pub(crate) fn system_dark() -> bool {

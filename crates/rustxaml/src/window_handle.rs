@@ -6,12 +6,13 @@ use std::{
     ops::Deref,
     path::PathBuf,
     rc::Rc,
-    sync::{Arc, Mutex, OnceLock},
+    sync::Mutex,
     time::Duration,
 };
 
 use rustforms_platform::dialogs::{self, FileFilter};
 use rustxaml_markup::schema::p;
+#[cfg(not(target_os = "freeos"))]
 use winit::event_loop::EventLoopProxy;
 
 use crate::{
@@ -80,7 +81,7 @@ impl Window {
         self.0.tree.clone().expect("окно создаётся через load()")
     }
 
-    fn native(&self) -> Option<Arc<winit::window::Window>> {
+    fn native(&self) -> Option<crate::window::Native> {
         self.0.tree.as_ref()?.borrow().window.clone()
     }
 
@@ -146,6 +147,7 @@ impl Window {
 
     // Без настоящего окна (тесты) системные диалоги не показываются.
 
+    #[cfg(not(target_os = "freeos"))]
     pub fn message_box(&self, title: &str, text: &str) {
         if let Some(window) = self.native() {
             dialogs::message_box(&window, title, text);
@@ -153,20 +155,54 @@ impl Window {
     }
 
     /// Вопрос «Да / Нет».
+    #[cfg(not(target_os = "freeos"))]
     pub fn confirm(&self, title: &str, text: &str) -> bool {
         self.native().is_some_and(|w| dialogs::confirm(&w, title, text))
     }
 
+    #[cfg(not(target_os = "freeos"))]
     pub fn open_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
         dialogs::open_file(&*self.native()?, filters)
     }
 
+    #[cfg(not(target_os = "freeos"))]
     pub fn save_file(&self, name: &str, filters: &[FileFilter]) -> Option<PathBuf> {
         dialogs::save_file(&*self.native()?, name, filters)
     }
 
+    #[cfg(not(target_os = "freeos"))]
     pub fn pick_folder(&self) -> Option<PathBuf> {
         dialogs::pick_folder(&*self.native()?)
+    }
+
+    // FossAi: выбор файла — окно системы `/bin/filedlg`, сообщения — своё окно RustXaml.
+
+    #[cfg(target_os = "freeos")]
+    pub fn message_box(&self, title: &str, text: &str) {
+        if let Some(window) = self.native() {
+            crate::window::message(window, title, text, false);
+        }
+    }
+
+    /// Вопрос «Да / Нет».
+    #[cfg(target_os = "freeos")]
+    pub fn confirm(&self, title: &str, text: &str) -> bool {
+        self.native().is_some_and(|w| crate::window::message(w, title, text, true))
+    }
+
+    #[cfg(target_os = "freeos")]
+    pub fn open_file(&self, filters: &[FileFilter]) -> Option<PathBuf> {
+        dialogs::open_file(self.native()?, filters)
+    }
+
+    #[cfg(target_os = "freeos")]
+    pub fn save_file(&self, name: &str, filters: &[FileFilter]) -> Option<PathBuf> {
+        dialogs::save_file(self.native()?, name, filters)
+    }
+
+    #[cfg(target_os = "freeos")]
+    pub fn pick_folder(&self) -> Option<PathBuf> {
+        dialogs::pick_folder(self.native()?)
     }
 
     fn timer<Me: 'static>(
@@ -220,18 +256,25 @@ impl Window {
 type Posted = Box<dyn FnOnce(&mut dyn Any) + Send>;
 
 static POSTED: Mutex<Vec<(usize, Posted)>> = Mutex::new(Vec::new());
-static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
+#[cfg(not(target_os = "freeos"))]
+static PROXY: std::sync::OnceLock<EventLoopProxy<()>> = std::sync::OnceLock::new();
 
+#[cfg(not(target_os = "freeos"))]
 pub(crate) fn set_proxy(proxy: EventLoopProxy<()>) {
     let _ = PROXY.set(proxy);
 }
 
 /// Будит цикл окон: есть что обработать.
+#[cfg(not(target_os = "freeos"))]
 pub(crate) fn wake() {
     if let Some(proxy) = PROXY.get() {
         let _ = proxy.send_event(());
     }
 }
+
+/// FossAi: цикл окон сам заглядывает в очередь каждые 30 мс.
+#[cfg(target_os = "freeos")]
+pub(crate) fn wake() {}
 
 fn posted() -> std::sync::MutexGuard<'static, Vec<(usize, Posted)>> {
     POSTED.lock().unwrap_or_else(|e| e.into_inner())
@@ -267,6 +310,16 @@ pub(crate) fn open_uri(uri: &str) {
         eprintln!("rustxaml: адрес не открыт: {uri}");
         return;
     }
+    // FossAi: родной браузер OBSOS, если он установлен.
+    #[cfg(target_os = "freeos")]
+    {
+        const OBSOS: &str = "/opt/obsos/bin/obsos";
+        if std::path::Path::new(OBSOS).exists() {
+            let _ = rustforms_platform::fossai::spawn(&format!("{OBSOS} {uri}"));
+        }
+        return;
+    }
+    #[cfg_attr(target_os = "freeos", allow(unreachable_code))]
     let (program, before): (&str, &[&str]) = if cfg!(windows) {
         ("rundll32", &["url.dll,FileProtocolHandler"])
     } else if cfg!(target_os = "macos") {

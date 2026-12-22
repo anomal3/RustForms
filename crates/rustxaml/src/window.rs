@@ -22,6 +22,9 @@ use crate::{
 
 pub type RunError = Box<dyn Error>;
 
+/// Окно системы глазами дерева.
+pub(crate) type Native = Arc<Window>;
+
 /// Показывает окно и работает, пока его не закроют.
 pub fn run<W: XamlWindow>(window: W) -> Result<(), RunError> {
     let event_loop = EventLoop::new()?;
