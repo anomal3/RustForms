@@ -223,20 +223,25 @@ impl Frame<'_> {
             return;
         }
 
+        // Где скруглённая обрезка ничего не срезает (внутри карточки - почти всё):
+        // там точка не считает обрезку, а сплошной прямоугольник льётся целиком.
+        let inner = clip_inner(it);
+        let free = |px: f32, py: f32| inner.is_some_and(|b| px >= b[0] && px <= b[2] && py >= b[1] && py <= b[3]);
         // Середина обычного прямоугольника закрашивается целиком, без расчёта каждой точки.
         let plain = kind == KIND_RECT
             && it.gradient[0] == 0.0
-            && it.clip_place[2] == 0.0
+            && inner.is_some()
             && to.is_axis_aligned();
         let round = it.radii.iter().copied().fold(0.0, f32::max);
         let device = to.bounds(Rect::new(r[0], r[1], r[2], r[3]));
+        let open = inner.unwrap_or([0.0; 4]);
         let solid = {
-            let x0 = (device.x - 0.01).ceil().max(left as f32) as usize;
-            let x1 = (device.x + device.width + 0.01).floor().clamp(0.0, right as f32) as usize;
+            let x0 = (device.x - 0.01).ceil().max((open[0] - 0.5).ceil()).max(left as f32) as usize;
+            let x1 = (device.x + device.width + 0.01).floor().min((open[2] - 0.5).floor() + 1.0).clamp(0.0, right as f32) as usize;
             (x0, x1.max(x0))
         };
         let (solid_top, solid_bottom) =
-            (device.y - 0.01, device.y + device.height + 0.01);
+            ((device.y - 0.01).max(open[1] - 0.5), (device.y + device.height + 0.01).min(open[3] + 0.5));
         let corner = round * unit;
 
         for y in first..last {
@@ -256,7 +261,7 @@ impl Frame<'_> {
                     continue;
                 }
                 let px = x as f32 + 0.5;
-                if let Some((color, alpha)) = self.shade(it, pixels, &back, px, py) {
+                if let Some((color, alpha)) = self.shade(it, pixels, &back, px, py, free(px, py)) {
                     blend(&mut row[x], &color, alpha);
                 }
                 x += 1;
@@ -271,6 +276,7 @@ impl Frame<'_> {
         back: &Transform,
         px: f32,
         py: f32,
+        clip_free: bool,
     ) -> Option<(Vec4, f32)> {
         let x = back.a * px + back.c * py + back.e;
         let y = back.b * px + back.d * py + back.f;
@@ -312,7 +318,7 @@ impl Frame<'_> {
                 *c *= t;
             }
         }
-        if it.clip_place[2] > 0.0 {
+        if it.clip_place[2] > 0.0 && !clip_free {
             let m = &it.clip_matrix;
             let x = m[0] * px + m[2] * py + it.clip_place[0];
             let y = m[1] * px + m[3] * py + it.clip_place[1];
@@ -320,6 +326,25 @@ impl Frame<'_> {
         }
         Some((color, alpha))
     }
+}
+
+/// Точки экрана, где обрезка фигуры не срезает ничего: (x0, y0, x1, y1) для
+/// середин точек. Без обрезки - вся плоскость; повёрнутая обрезка - `None`.
+fn clip_inner(it: &Instance) -> Option<[f32; 4]> {
+    if it.clip_place[2] == 0.0 {
+        return Some([f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY]);
+    }
+    let m = &it.clip_matrix;
+    if m[1] != 0.0 || m[2] != 0.0 || m[0] <= 0.0 || m[3] <= 0.0 {
+        return None;
+    }
+    let r = &it.clip_rect;
+    let margin = it.clip_radii.iter().copied().fold(0.0, f32::max).max(1.0 / it.clip_place[3].max(1e-6));
+    let x0 = (r[0] + margin - it.clip_place[0]) / m[0];
+    let x1 = (r[0] + r[2] - margin - it.clip_place[0]) / m[0];
+    let y0 = (r[1] + margin - it.clip_place[1]) / m[3];
+    let y1 = (r[1] + r[3] - margin - it.clip_place[1]) / m[3];
+    (x0 < x1 && y0 < y1).then_some([x0, y0, x1, y1])
 }
 
 fn fill(row: &mut [[u8; 4]], color: &Vec4) {
