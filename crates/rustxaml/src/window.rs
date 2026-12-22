@@ -41,6 +41,8 @@ pub fn run<W: XamlWindow>(window: W) -> Result<(), RunError> {
 type Finish = Box<dyn FnOnce(&mut dyn std::any::Any, &mut dyn std::any::Any, bool)>;
 
 struct Open {
+    /// Страницы должны исчезнуть раньше окна, внутри которого они стоят.
+    webs: crate::web::Webs,
     window: Arc<Window>,
     canvas: Canvas,
     host: Box<Host>,
@@ -89,6 +91,7 @@ impl Open {
 
     /// Переносит в настоящее окно то, что изменилось в дереве.
     fn sync(&mut self) {
+        self.webs.sync(&self.window, &mut self.host.tree.borrow_mut());
         let tree = self.host.tree.borrow();
         let root = tree.root.expect("окно создано");
         let title = tree.text(root, p::Title);
@@ -97,9 +100,13 @@ impl Open {
             self.title = title.to_string();
         }
         let under = tree.input.pressed.or(tree.input.hover.first().copied());
-        let icon = under
+        let border = under.filter(|&id| tree[id].ty == rustxaml_markup::schema::T::GridSplitter);
+        let icon = border
+            .map(|id| if tree.splits_columns(id) { CursorIcon::EwResize } else { CursorIcon::NsResize })
+            .or_else(|| under
             .and_then(|id| tree.ancestors(id).find(|&n| tree.is_set(n, p::Cursor)))
-            .map_or(CursorIcon::Default, |n| cursor(tree.option(n, p::Cursor)));
+            .map(|n| cursor(tree.option(n, p::Cursor))))
+            .unwrap_or(CursorIcon::Default);
         if icon != self.cursor {
             self.window.set_cursor(icon);
             self.cursor = icon;
@@ -223,6 +230,7 @@ impl Runtime {
         host.tick(self.started.elapsed().as_secs_f64());
         let id = window.id();
         let mut open = Open {
+            webs: Default::default(),
             window,
             canvas,
             host,
@@ -365,6 +373,9 @@ impl ApplicationHandler for Runtime {
         let mut next = f64::INFINITY;
         let mut running = false;
         for open in self.windows.values_mut() {
+            for (node, event, text) in open.webs.take_events() {
+                open.host.web_event(node, event, text);
+            }
             open.running = open.host.tick(time);
             running |= open.running;
             next = next.min(open.host.next_wakeup().unwrap_or(f64::INFINITY));

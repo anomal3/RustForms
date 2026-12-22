@@ -1,6 +1,7 @@
 //! Просмотр разметки RustXaml: для IDE и из командной строки.
 
 mod create;
+mod design;
 mod json;
 mod project;
 mod serve;

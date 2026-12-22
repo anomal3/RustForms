@@ -119,7 +119,8 @@ pub(crate) enum Shape {
     Border { rect: Rect, radii: Radii, sides: Sides },
     Shadow { rect: Rect, radius: f32, sigma: f32 },
     Path { path: Rc<Path>, stroke: Option<f32> },
-    Text { layout: Rc<TextLayout>, origin: Point, width: f32 },
+    /// `brushes` — цвета кусков по их номеру; пусто — весь текст одной кистью.
+    Text { layout: Rc<TextLayout>, origin: Point, width: f32, brushes: Rc<[Brush]> },
     Image { image: Rc<Image>, rect: Rect, radii: Radii },
 }
 
@@ -271,7 +272,13 @@ impl Scene {
         width: f32,
         brush: impl Into<Brush>,
     ) {
-        self.add(Shape::Text { layout, origin, width }, brush.into());
+        self.add(Shape::Text { layout, origin, width, brushes: Rc::new([]) }, brush.into());
+    }
+
+    /// Текст из кусков разного цвета, разложенный через `layout_spans`.
+    pub fn rich_text(&mut self, layout: Rc<TextLayout>, origin: Point, width: f32, brushes: Vec<Brush>) {
+        // Кисть самой фигуры не используется, но прозрачная выбросила бы весь текст.
+        self.add(Shape::Text { layout, origin, width, brushes: brushes.into() }, Color::BLACK.into());
     }
 
     pub fn image(&mut self, image: Rc<Image>, rect: Rect, radii: Radii) {

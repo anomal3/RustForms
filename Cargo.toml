@@ -16,6 +16,7 @@ members = [
     "examples/dialogs",
     "examples/xaml-gallery",
     "examples/xaml-todo",
+    "examples/xaml-web",
 ]
 
 [workspace.package]

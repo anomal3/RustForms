@@ -1,0 +1,7 @@
+[package]
+name = "xaml-web"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rustxaml = { path = "../../crates/rustxaml", features = ["web"] }

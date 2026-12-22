@@ -48,6 +48,8 @@ pub struct Tag {
     pub pos: Pos,
     pub attributes: Vec<Attribute>,
     pub content: Vec<Content>,
+    /// Был ли пробел перед каждой частью содержимого и, последним, перед закрывающим тегом.
+    pub gaps: Vec<bool>,
     /// Байт после закрывающего тега.
     pub end: usize,
 }
@@ -154,7 +156,7 @@ impl Parser<'_> {
             self.skip_space();
             if self.rest().starts_with("/>") {
                 self.at += 2;
-                return Ok(Tag { name, pos, attributes, content: Vec::new(), end: self.at });
+                return Ok(Tag { name, pos, attributes, content: Vec::new(), gaps: Vec::new(), end: self.at });
             }
             if self.rest().starts_with('>') {
                 self.at += 1;
@@ -199,13 +201,18 @@ impl Parser<'_> {
         }
 
         let mut content = Vec::new();
+        let mut gaps = Vec::new();
+        let mut gap = false;
         loop {
             let from = self.at;
             let Some(len) = self.rest().find('<') else {
                 return self.error(start, name.len(), format!("нет закрывающего </{name}>"));
             };
             let raw = &self.text[from..from + len];
+            let space = |c: Option<char>| c.is_some_and(char::is_whitespace);
+            gap |= space(raw.chars().next());
             if !raw.trim().is_empty() {
+                gaps.push(std::mem::replace(&mut gap, space(raw.chars().next_back())));
                 // Как в XAML: переносы и отступы сворачиваются в один пробел.
                 let joined = raw.split_whitespace().collect::<Vec<_>>().join(" ");
                 let lead = raw.len() - raw.trim_start().len();
@@ -229,9 +236,11 @@ impl Parser<'_> {
                     return self.error(self.at, 1, "ожидался знак >");
                 }
                 self.at += 1;
-                return Ok(Tag { name, pos, attributes, content, end: self.at });
+                gaps.push(gap);
+                return Ok(Tag { name, pos, attributes, content, gaps, end: self.at });
             } else {
                 self.at += 1;
+                gaps.push(std::mem::take(&mut gap));
                 content.push(Content::Element(self.tag()?));
             }
         }

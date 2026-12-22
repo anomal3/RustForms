@@ -1,0 +1,24 @@
+<Window x:Class="MainWindow" x:DataType="Browser" Title="Страница и видео" Width="900" Height="600" Loaded="opened"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <DockPanel>
+    <StatusBar DockPanel.Dock="Bottom"><TextBlock Text="{Binding Status}"/></StatusBar>
+    <TabControl Margin="8">
+      <TabItem Header="Страница">
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <AutoSuggestBox PlaceholderText="Адрес" Text="{Binding Address}" QuerySubmitted="go"/>
+            <Button Grid.Column="1" Content="Перейти" Click="go"/>
+          </Grid>
+          <WebView x:Name="Page" Grid.Row="1" NavigationCompleted="page_loaded" WebMessageReceived="page_says"/>
+        </Grid>
+      </TabItem>
+      <TabItem Header="Видео">
+        <Grid RowDefinitions="*,Auto" RowSpacing="8">
+          <MediaElement x:Name="Video" MediaOpened="video_state" MediaFailed="video_failed"/>
+          <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8"><Button Content="Играть" Click="play"/><Button Content="Пауза" Click="pause"/></StackPanel>
+        </Grid>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</Window>

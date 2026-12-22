@@ -68,12 +68,47 @@ impl Tree {
             scene.clip(area, radii);
         }
         match ty {
+            T::TextBlock if !self[id].children.is_empty() => self.paint_inlines(id, area, scene),
             T::TextBlock => self.paint_text(id, area, scene),
             T::TextPresenter => self.paint_editor(id, area, scene),
             T::Image => self.paint_image(id, area, scene),
             T::Rectangle | T::Ellipse => self.paint_shape(id, area, scene),
             T::Path => self.paint_path(id, area, scene),
             T::ProgressRing => self.paint_ring(id, area, scene),
+            T::ColorSpectrum => self.paint_colors(id, area, scene),
+            T::Viewbox => {
+                let (k, at) = self.viewbox(id);
+                scene.transform(Transform::scale(k.0, k.1).then(&Transform::translate(at.0, at.1)));
+                for child in self.painted_children(id) {
+                    self.paint_node(child, scene);
+                }
+            }
+            T::DataGridCellsPresenter | T::DataGridColumnHeadersPresenter => {
+                let children = self.painted_children(id);
+                let (count, edge) = self.frozen_edge(id).unwrap_or((0, 0.0));
+                let (fixed, rest) = children.split_at(count.min(children.len()));
+                scene.push();
+                if count > 0 {
+                    scene.clip(Rect::new(edge, 0.0, 1e6, area.height), [0.0; 4]);
+                }
+                for &child in rest {
+                    if !scene.is_clipped_out(self[child].rect) {
+                        self.paint_node(child, scene);
+                    }
+                }
+                scene.pop();
+                for &child in fixed {
+                    self.paint_node(child, scene);
+                }
+                let line = self.theme_color(id, "DividerStrokeColorDefault", Color::rgba(0, 0, 0, 20));
+                if count > 0 {
+                    scene.rect(Rect::new(edge - 1.0, 0.0, 1.0, area.height), [0.0; 4], line);
+                }
+                if ty == T::DataGridColumnHeadersPresenter && let Some(x) = self.reorder_mark(id) {
+                    let accent = self.theme_color(id, "AccentFillColorDefaultBrush", line);
+                    scene.rect(Rect::new(x - 1.5, 2.0, 3.0, area.height - 4.0), [1.5; 4], accent);
+                }
+            }
             T::Track if self.is_waiting(id) => self.paint_waiting(id, area, scene),
             _ => {
                 for child in self.painted_children(id) {
@@ -89,8 +124,13 @@ impl Tree {
         if ty == T::ScrollViewer {
             self.paint_bars(id, area, scene);
         }
-        if self.input.focus == Some(id)
-            && self.flag(id, p::IsKeyboardFocused)
+        // У вкладок рамка стоит вокруг выбранного заголовка, а не вокруг всей страницы.
+        let holder = match ty {
+            T::TabItem if self.flag(id, p::IsSelected) => self.row_of(id).map(|r| r.0),
+            T::TabControl => None,
+            _ => Some(id),
+        };
+        if holder.is_some_and(|h| self.input.focus == Some(h) && self.flag(h, p::IsKeyboardFocused))
             && self.edit(id).is_none()
         {
             self.paint_focus(id, area, scene);
@@ -158,7 +198,12 @@ impl Tree {
             }
         }
         if let Some(brush) = self.get(id, p::Foreground).brush(area) {
-            scene.text(layout.clone(), Point::default(), area.width, brush.clone());
+            if self[owner].ty == T::RichTextBox {
+                let text = self.editor_text(owner).map(|t| t.1).unwrap_or_default();
+                self.paint_rich(owner, &layout, &text, area.width, &brush, scene);
+            } else {
+                scene.text(layout.clone(), Point::default(), area.width, brush.clone());
+            }
             if focused && self.caret_shown() {
                 let caret = self.caret_rect(owner, &layout, area.width);
                 let x = (caret.x * self.scale).round() / self.scale;
@@ -237,6 +282,45 @@ impl Tree {
             scene.stroke_path(path, self.number(id, p::StrokeThickness), brush);
         }
         scene.pop();
+    }
+
+    /// Поле цветов и метка на нём.
+    fn paint_colors(&mut self, id: NodeId, area: Rect, scene: &mut Scene) {
+        use crate::composite::from_hsva;
+        let Some(owner) = self[id].scope.templated.filter(|&o| self.exists(o)) else { return };
+        let [h, s, v, a] = self.hsva(owner);
+        let across = |stops: Vec<(f32, Color)>| Brush::Linear {
+            start: Point::new(0.0, 0.0),
+            end: Point::new(area.width, 0.0),
+            stops: stops.into(),
+        };
+        let (radius, mark) = match self.option(id, p::Channel) {
+            0 => {
+                let down = Brush::Linear {
+                    start: Point::new(0.0, 0.0),
+                    end: Point::new(0.0, area.height),
+                    stops: vec![(0.0, Color::rgba(0, 0, 0, 0)), (1.0, Color::rgb(0, 0, 0))].into(),
+                };
+                scene.rect(area, [6.0; 4], from_hsva([h, 1.0, 1.0, 1.0]));
+                scene.rect(area, [6.0; 4], across(vec![(0.0, Color::WHITE), (1.0, Color::rgba(255, 255, 255, 0))]));
+                scene.rect(area, [6.0; 4], down);
+                (7.0, Point::new(s * area.width, (1.0 - v) * area.height))
+            }
+            1 => {
+                let stops = (0..=6).map(|i| (i as f32 / 6.0, from_hsva([i as f32 / 6.0, 1.0, 1.0, 1.0]))).collect();
+                scene.rect(area, [area.height / 2.0; 4], across(stops));
+                (area.height / 2.0 + 2.0, Point::new(h * area.width, area.height / 2.0))
+            }
+            _ => {
+                scene.rect(area, [area.height / 2.0; 4], Color::rgb(200, 200, 200));
+                let stops = vec![(0.0, from_hsva([h, s, v, 0.0])), (1.0, from_hsva([h, s, v, 1.0]))];
+                scene.rect(area, [area.height / 2.0; 4], across(stops));
+                (area.height / 2.0 + 2.0, Point::new(a * area.width, area.height / 2.0))
+            }
+        };
+        let ring = |r: f32| Rect::new(mark.x - r, mark.y - r, r * 2.0, r * 2.0);
+        scene.border(ring(radius + 1.0), [radius + 1.0; 4], [1.0; 4], Color::rgba(0, 0, 0, 90));
+        scene.border(ring(radius), [radius; 4], [2.0; 4], Color::WHITE);
     }
 
     fn paint_ring(&mut self, id: NodeId, area: Rect, scene: &mut Scene) {

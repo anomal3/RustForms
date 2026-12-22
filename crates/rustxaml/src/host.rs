@@ -311,8 +311,9 @@ impl Host {
         self.input(|t| {
             t.hide_tooltip();
             for popup in t.popups.clone() {
-                if let Some(owner) = t.node(popup).and_then(|n| n.scope.templated) {
-                    t.open_combo(owner, false);
+                let dialog = t.node(popup).and_then(|n| n.scope.templated).is_some_and(|o| t.dialog() == Some(o));
+                if !dialog {
+                    t.close_popup(popup);
                 }
             }
         });
@@ -362,6 +363,12 @@ impl Host {
         }
     }
 
+    /// Событие страницы `WebView` или `MediaElement`.
+    pub(crate) fn web_event(&mut self, node: NodeId, event: Event, text: String) {
+        self.tree.borrow_mut().emit(event, node, Details { text, ..Details::default() });
+        self.settle();
+    }
+
     /// Выполняет присланное из других потоков через `Dispatcher`.
     pub(crate) fn run_posted(&mut self) {
         let key = self.tree.borrow().key;
@@ -398,6 +405,7 @@ impl Host {
                     tree.layout();
                     changed = true;
                 }
+                tree.focus_dialog();
                 if !self.loaded || !tree.unloaded.is_empty() {
                     changed |= Self::announce_loaded(&mut tree);
                     self.loaded = true;
@@ -497,6 +505,7 @@ impl Host {
             }
             if sent.prop == p::Text && tree.exists(sent.node) {
                 tree.set(sent.node, p::HasError, !stored);
+                tree.finish_edit(sent.node, stored);
             }
         }
     }
@@ -531,7 +540,13 @@ impl Host {
             let Some(action) = self.tree.borrow_mut().queue.pop_front() else { break };
             match action {
                 Action::Event { event, source, details } => {
-                    handled = self.dispatch(event, source, details).0;
+                    let done = self.dispatch(event, source, details);
+                    handled = done.0;
+                    let answered =
+                        matches!(event, Event::PrimaryButtonClick | Event::SecondaryButtonClick | Event::CloseButtonClick);
+                    if answered && !done.1 {
+                        self.tree.borrow_mut().set(source, p::IsOpen, false);
+                    }
                 }
                 Action::Command { node, place } => self.run_command(node, &place),
                 Action::OpenUri(uri) => crate::window_handle::open_uri(&uri),
@@ -548,9 +563,11 @@ impl Host {
                 return (false, false);
             }
             let depth = if bubbles(event) { usize::MAX } else { 1 };
+            // Из меню правой кнопки события не попадают к элементу, у которого оно открыто.
+            let edge = tree.ancestors(source).position(|id| tree.is_menu_edge(id)).map_or(depth, |n| n + 1);
             let mut route: Vec<_> = tree
                 .ancestors(source)
-                .take(depth)
+                .take(depth.min(edge))
                 .flat_map(|id| {
                     let node = &tree[id];
                     let component = node.scope.component;
@@ -570,7 +587,7 @@ impl Host {
         for (sender, component, method) in route {
             let index = {
                 let tree = self.tree.borrow();
-                if tree.exists(sender) { tree.row_of(sender).map(|r| r.1) } else { None }
+                if tree.exists(sender) { tree.data_row(sender) } else { None }
             };
             let args = RoutedArgs {
                 sender: Element::new(&self.tree, sender),

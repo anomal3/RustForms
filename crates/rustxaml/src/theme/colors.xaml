@@ -162,6 +162,7 @@
   <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="{StaticResource AccentTextBase}" Opacity="1"/>
   <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="{StaticResource AccentTextBase}" Opacity="0.9"/>
   <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="{StaticResource AccentTextBase}" Opacity="0.8"/>
+  <SolidColorBrush x:Key="DataGridSelectedRowBrush" Color="{StaticResource AccentBase}" Opacity="0.16"/>
   <SolidColorBrush x:Key="SystemAccentBrush" Color="{StaticResource SystemAccentColor}" Opacity="1"/>
   <StaticResource x:Key="ApplicationPageBackgroundThemeBrush" ResourceKey="SolidBackgroundFillColorBaseBrush"/>
 

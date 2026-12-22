@@ -19,7 +19,7 @@ pub use image::Image;
 pub use path::{Path, PathError};
 pub use rustforms_platform::geometry::{Color, Point, Rect};
 pub use scene::{Brush, Radii, Scene, Sides, Stops, Transform};
-pub use text::{Line, TextAlignment, TextEngine, TextLayout, TextStyle};
+pub use text::{Line, TextAlignment, TextEngine, TextLayout, TextSpan, TextStyle};
 
 /// Готовый кадр: RGBA с умноженной на прозрачность яркостью, строка за строкой.
 #[derive(Clone, Debug, PartialEq)]

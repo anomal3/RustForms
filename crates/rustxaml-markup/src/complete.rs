@@ -208,6 +208,7 @@ fn tags(before: &str, start: &str) -> Vec<Completion> {
                     "SolidColorBrush",
                     "LinearGradientBrush",
                     "DataTemplate",
+                    "HierarchicalDataTemplate",
                     "ControlTemplate",
                     "ResourceDictionary",
                 ]));
@@ -220,6 +221,13 @@ fn tags(before: &str, start: &str) -> Vec<Completion> {
                 return out;
             }
             "Setter.Value" => return object(&["ControlTemplate", "DataTemplate", "LinearGradientBrush"]),
+            "DataGrid.Columns" => {
+                for ty in T::ALL.iter().filter(|t| t.is(T::DataGridColumn) && t.def().creatable) {
+                    let def = ty.def();
+                    out.push(item(def.name, format!("{} |/>", def.name), def.doc, Element));
+                }
+                return out;
+            }
             _ => {}
         }
         if let Some(ty) = T::find(parent) {
@@ -235,7 +243,7 @@ fn tags(before: &str, start: &str) -> Vec<Completion> {
                         | Kind::DataTemplate
                         | Kind::ControlTemplate
                 );
-                if nested && !d.attached && crate::schema::has_prop(ty, i as u16) {
+                if (nested || i as u16 == crate::schema::p::Columns) && !d.attached && crate::schema::has_prop(ty, i as u16) {
                     let full = format!("{parent}.{}", d.name);
                     out.push(item(&full, format!("{full}>|</{full}>"), d.doc, Property));
                 }
@@ -244,7 +252,7 @@ fn tags(before: &str, start: &str) -> Vec<Completion> {
     }
     for ty in T::ALL.iter().filter(|t| t.def().creatable && **t != T::Window || open.is_empty()) {
         let def = ty.def();
-        if !def.creatable {
+        if !def.creatable || ty.is(T::DataGridColumn) {
             continue;
         }
         let holds = def.content.is_some() && !ty.is(T::TextBlock) && !ty.is(T::ButtonBase) && !ty.is(T::TextBox);
@@ -265,6 +273,11 @@ fn attributes(before: &str, tag: &str, used: &[&str]) -> Vec<Completion> {
         "DataTrigger" => Some(&[("Binding", ""), ("Value", "")]),
         "Style" => Some(&[("TargetType", ""), ("x:Key", "Имя ресурса."), ("BasedOn", "Стиль-основа.")]),
         "ControlTemplate" => Some(&[("TargetType", ""), ("x:Key", "")]),
+        "HierarchicalDataTemplate" => Some(&[
+            ("ItemsSource", "Поле с вложенными строками: {Binding Children}."),
+            ("x:DataType", "Тип данных для проверки привязок."),
+            ("x:Key", ""),
+        ]),
         "DataTemplate" => Some(&[("x:DataType", "Тип данных для проверки привязок."), ("x:Key", "")]),
         "SolidColorBrush" => Some(&[("x:Key", ""), ("Color", ""), ("Opacity", "")]),
         "LinearGradientBrush" => Some(&[("x:Key", ""), ("StartPoint", ""), ("EndPoint", "")]),

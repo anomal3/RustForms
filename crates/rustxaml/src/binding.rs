@@ -51,7 +51,7 @@ impl Bind {
         Self { node, target, binding, absolute: None, last: None, done: false }
     }
 
-    fn is_two_way(&self) -> bool {
+    pub fn is_two_way(&self) -> bool {
         match self.target {
             BindTarget::Prop(prop, _) => match self.binding.mode {
                 Mode::TwoWay => true,
@@ -143,7 +143,7 @@ impl Tree {
 
     /// Переносит изменившиеся значения модели в свойства. `true` — что-то поменялось.
     pub fn update_bindings(&mut self, read: &Reader, converters: &[(String, Converter)]) -> bool {
-        let mut changed = false;
+        let mut changed = self.sort_grids(read);
         let mut i = 0;
         // Привязки добавляются по ходу: новые строки списка приносят свои.
         while i < self.binds.len() {
@@ -241,6 +241,7 @@ impl Tree {
                 self.from_model = true;
                 self.put(node, prop, level, value, None);
                 self.from_model = false;
+                self.editor_filled(node);
             }
         }
         true

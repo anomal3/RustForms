@@ -301,7 +301,7 @@ pub fn parse_literal(kind: Kind, text: &str) -> Result<Literal, String> {
         Kind::Style | Kind::ControlTemplate | Kind::DataTemplate => {
             Err("нужен ресурс, например {StaticResource Имя}".into())
         }
-        Kind::Command | Kind::Items => Err("нужна привязка, например {Binding Имя}".into()),
+        Kind::Command | Kind::Items | Kind::Binding => Err("нужна привязка, например {Binding Имя}".into()),
         Kind::Transitions => Err("задаётся вложенным тегом".into()),
         Kind::Children | Kind::Resources => Err("задаётся вложенными тегами".into()),
     }
@@ -487,12 +487,19 @@ pub fn is_two_way(prop: Prop) -> bool {
     [
         p::Text,
         p::Password,
+        p::Document,
         p::IsChecked,
         p::IsOn,
         p::Value,
         p::SelectedIndex,
         p::IsDropDownOpen,
         p::IsSelected,
+        p::IsExpanded,
+        p::SelectedDate,
+        p::SelectedTime,
+        p::PickedColor,
+        p::IsPaneOpen,
+        p::IsOpen,
     ]
     .contains(&prop)
 }

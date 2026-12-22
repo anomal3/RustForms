@@ -347,9 +347,9 @@ impl Encoder {
                 let Some((tile, x, y)) = self.path_tile(path, *stroke, &transform)? else {
                     return Ok(());
                 };
-                self.tile(base, tile, x, y, &Transform::IDENTITY, item, &transform);
+                self.tile(base, tile, x, y, &Transform::IDENTITY, item, &item.brush, &transform);
             }
-            Shape::Text { layout, origin, width } => {
+            Shape::Text { layout, origin, width, brushes } => {
                 // Без поворота буквы строятся сразу в точках экрана — так они чётче.
                 let straight = transform.is_axis_aligned() && (transform.a - transform.d).abs() < 1e-4;
                 let (size, at, back) = if straight {
@@ -368,7 +368,8 @@ impl Encoder {
                         let Some(tile) = self.glyph_tile(physical.cache_key, engine)? else {
                             continue;
                         };
-                        self.tile(base, tile, physical.x, physical.y, &back, item, &transform);
+                        let brush = brushes.get(glyph.metadata).unwrap_or(&item.brush);
+                        self.tile(base, tile, physical.x, physical.y, &back, item, brush, &transform);
                     }
                 }
             }
@@ -386,13 +387,14 @@ impl Encoder {
         y: i32,
         back: &Transform,
         item: &Item,
+        brush: &Brush,
         shape: &Transform,
     ) {
         let (left, top) = ((x + tile.left) as f32, (y + tile.top) as f32);
         base.rect = [left, top, tile.width as f32, tile.height as f32];
         base.matrix = [back.a, back.b, back.c, back.d];
         base.place = [back.e, back.f, KIND_TEXTURE, back.determinant().abs().sqrt()];
-        base.color = match &item.brush {
+        base.color = match brush {
             _ if tile.color => [item.opacity; 4],
             Brush::Solid(color) => premultiplied(*color, item.opacity),
             // Градиент на буквах: один цвет на знак, из его середины.

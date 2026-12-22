@@ -112,6 +112,8 @@ pub struct Template {
     pub target: T,
     pub root: Rc<Element>,
     pub triggers: Vec<Trigger>,
+    /// Вложенные строки дерева: `HierarchicalDataTemplate ItemsSource="{Binding Children}"`.
+    pub items: Option<Rc<Binding>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -654,6 +656,9 @@ impl<'a> Context<'a> {
                 Extension::Static(key) => Ok(Expr::Static(key)),
                 Extension::Dynamic(key) => Ok(Expr::Dynamic(key)),
                 Extension::Binding(b) => {
+                    if kind == Kind::Binding && b.source != Source::DataContext {
+                        self.fail(r, a.value_pos, a.value.len(), "столбец показывает поле строки: {Binding Поле}");
+                    }
                     self.check(r, &b, kind == Kind::Command, a.value_pos);
                     Ok(Expr::Binding(b))
                 }
@@ -696,6 +701,11 @@ impl<'a> Context<'a> {
 
     /// Содержимое тега: вложенные элементы, текст и свойства вида `Grid.RowDefinitions`.
     fn content(&mut self, r: &mut Reader, tag: &Tag, out: &mut Element) {
+        let inline = |t: &Tag| T::find(&t.name).is_some_and(|t| t.is(T::Inline));
+        let mixed = tag.content.iter().any(|c| matches!(c, Content::Element(t) if inline(t)));
+        if out.ty.is(T::Span) || (out.ty == T::TextBlock && mixed) {
+            return self.inlines(r, tag, out);
+        }
         let mut items: Vec<Rc<Element>> = Vec::new();
         let mut text: Option<(String, Pos)> = None;
         for c in &tag.content {
@@ -722,7 +732,10 @@ impl<'a> Context<'a> {
         };
         let kind = self.kind(prop);
         let value = match (kind, text) {
-            (Kind::Children, None) => Expr::Children(items.into()),
+            (Kind::Children, None) => {
+                self.fitting(r, prop, &mut items);
+                Expr::Children(items.into())
+            }
             (Kind::Children, Some((_, pos))) => {
                 self.fail(r, pos, 1, "здесь только элементы; текст пишут в <TextBlock>");
                 return;
@@ -744,6 +757,65 @@ impl<'a> Context<'a> {
             }
         };
         self.set(r, out, prop, value, first, 1);
+    }
+
+    /// Текст вперемешку с `Run`, `Bold`, `Hyperlink`; пробелы между частями сохраняются.
+    fn inlines(&mut self, r: &mut Reader, tag: &Tag, out: &mut Element) {
+        let file = r.file;
+        let run = |text: &str, pos: Pos| {
+            Rc::new(Element {
+                ty: T::Run,
+                user: None,
+                file,
+                // Щелчок по тексту в просмотре должен найти внешний тег, а не это место.
+                pos: tag.pos,
+                end: tag.end,
+                name: None,
+                sets: vec![Set { prop: p::Text, value: Expr::Literal(Literal::Text(text.into())), pos }],
+                handlers: Vec::new(),
+            })
+        };
+        // У самого TextBlock пробелы по краям не нужны, у вложенного — разделяют слова.
+        let edges = out.ty.is(T::Span);
+        let mut parts: Vec<(Rc<Element>, bool)> = Vec::new();
+        for (i, c) in tag.content.iter().enumerate() {
+            if tag.gaps[i] && (i > 0 || edges) {
+                parts.push((run(" ", tag.pos), true));
+            }
+            match c {
+                Content::Text(t, pos) => parts.push((run(t, *pos), true)),
+                Content::Element(t) if t.name.contains('.') => self.property(r, out, t),
+                Content::Element(t) => parts.extend(self.element(r, t).map(|e| (e, false))),
+            }
+        }
+        if edges && tag.gaps.last() == Some(&true) && !tag.content.is_empty() {
+            parts.push((run(" ", tag.pos), true));
+        }
+        let mut items: Vec<_> = parts.into_iter().map(|q| q.0).collect();
+        self.fitting(r, p::Inlines, &mut items);
+        if !items.is_empty() {
+            self.set(r, out, p::Inlines, Expr::Children(items.into()), tag.pos, tag.name.len());
+        }
+    }
+
+    /// Столбцы бывают только в таблице, а в списке столбцов — только столбцы.
+    fn fitting(&mut self, r: &Reader, prop: Prop, items: &mut Vec<Rc<Element>>) {
+        items.retain(|e| {
+            let fits = e.ty.is(T::DataGridColumn) == (prop == p::Columns) && e.ty.is(T::Inline) == (prop == p::Inlines);
+            if !fits {
+                let message = if prop == p::Inlines {
+                    "внутри текста пишут Run, Span, Bold, Italic, Underline, Hyperlink, LineBreak"
+                } else if e.ty.is(T::Inline) {
+                    "части текста пишут внутри <TextBlock>"
+                } else if prop == p::Columns {
+                    "в DataGrid.Columns пишут DataGridTextColumn, DataGridCheckBoxColumn, DataGridTemplateColumn"
+                } else {
+                    "столбцы пишут внутри <DataGrid.Columns>"
+                };
+                self.fail(r, e.pos, e.ty.name().len(), message);
+            }
+            fits
+        });
     }
 
     /// Вложенный элемент; `<x:String>` становится текстом.
@@ -774,9 +846,15 @@ impl<'a> Context<'a> {
             self.fail(r, tag.pos, tag.name.len(), format!("у `{}` нет свойства `{}`{hint}", out.ty.name(), tag.name));
             return;
         };
+        // Столбцы и стиль строк относятся к данным строки, а не окна.
+        let outer = r.data_type.clone();
+        if prop == p::Columns || prop == p::ItemContainerStyle {
+            r.data_type = tag.attributes.iter().find(|a| a.name == "x:DataType").map(|a| type_name(&a.value));
+        }
         if let Some(value) = self.nested(r, prop, tag) {
             self.set(r, out, prop, value, tag.pos, tag.name.len());
         }
+        r.data_type = outer;
     }
 
     /// Значение свойства из вложенных тегов.
@@ -799,7 +877,8 @@ impl<'a> Context<'a> {
                 Some(Expr::Resources(Rc::new(dictionary)))
             }
             Kind::Children => {
-                let items: Vec<_> = children.iter().filter_map(|t| self.item(r, t)).collect();
+                let mut items: Vec<_> = children.iter().filter_map(|t| self.item(r, t)).collect();
+                self.fitting(r, prop, &mut items);
                 Some(Expr::Children(items.into()))
             }
             Kind::GridLengths => {
@@ -950,7 +1029,7 @@ impl<'a> Context<'a> {
             "ControlTemplate" | "ItemsPanelTemplate" => {
                 return self.template(r, tag, false).map(|t| Object::ControlTemplate(Rc::new(t)));
             }
-            "DataTemplate" => return self.template(r, tag, true).map(|t| Object::DataTemplate(Rc::new(t))),
+            "DataTemplate" | "HierarchicalDataTemplate" => return self.template(r, tag, true).map(|t| Object::DataTemplate(Rc::new(t))),
             "SolidColorBrush" | "LinearGradientBrush" | "RadialGradientBrush" => return self.brush(r, tag),
             "StaticResource" => {
                 match tag.attributes.iter().find(|a| a.name == "ResourceKey") {
@@ -1270,7 +1349,15 @@ impl<'a> Context<'a> {
     fn template(&mut self, r: &mut Reader, tag: &Tag, data: bool) -> Option<Template> {
         // Без TargetType шаблон внутри стиля относится к типу стиля.
         let target = self.target(r, tag)?.or(if data { None } else { r.target });
+        let mut items = None;
         for a in &tag.attributes {
+            if a.name == "ItemsSource" && tag.name == "HierarchicalDataTemplate" {
+                match parse_extension(&a.value) {
+                    Some(Ok(Extension::Binding(b))) => items = Some((b, a.value_pos)),
+                    _ => self.fail(r, a.value_pos, a.value.len(), "нужно {Binding Поле}"),
+                }
+                continue;
+            }
             let allowed = matches!(a.name.as_str(), "TargetType" | "x:Key" | "x:DataType" | "DataType");
             if !allowed {
                 self.fail(r, a.pos, a.name.len(), "у шаблона можно TargetType, x:DataType, x:Key");
@@ -1282,6 +1369,9 @@ impl<'a> Context<'a> {
         if data {
             let given = tag.attributes.iter().find(|a| matches!(a.name.as_str(), "x:DataType" | "DataType"));
             r.data_type = given.map(|a| type_name(&a.value));
+            if let Some((b, pos)) = &items {
+                self.check(r, b, false, *pos);
+            }
         } else {
             r.target = Some(target.unwrap_or((T::Control, None)));
         }
@@ -1307,7 +1397,7 @@ impl<'a> Context<'a> {
                 named(&root, &mut parts);
                 let triggers =
                     triggers.map_or_else(Vec::new, |t| self.triggers(r, t, own, Some(&parts)));
-                Some(Template { target: own.0, root, triggers })
+                Some(Template { target: own.0, root, triggers, items: items.map(|i| i.0) })
             }
         };
         r.data_type = outer_type;

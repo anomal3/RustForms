@@ -98,6 +98,9 @@ pub(crate) struct Node {
     pub ty: T,
     pub user: Option<usize>,
     pub parent: Option<NodeId>,
+    /// Кому элемент принадлежит, где бы он ни был показан: строке из разметки — список,
+    /// содержимому вкладки — вкладка. Удаляется он только вместе с хозяином.
+    pub home: Option<NodeId>,
     pub children: Vec<NodeId>,
     slots: Vec<Slot>,
     animations: Vec<Animation>,
@@ -128,12 +131,19 @@ pub(crate) struct Node {
     /// Измерения этого прохода: сколько давали и сколько попросил.
     pub measured: Vec<((f32, f32), (f32, f32))>,
     pub pass: u64,
+    /// Номер строки на экране → номер в данных: после сортировки или отбора.
+    pub order: Option<Vec<usize>>,
+    /// Выбранные строки, если их может быть несколько.
+    pub selected: Vec<usize>,
+    /// Строка, от которой Shift отсчитывает выделение.
+    pub anchor: usize,
     pub state: State,
 }
 
 impl Node {
     fn renumber(&mut self, fix: &impl Fn(&mut NodeId)) {
         self.parent.iter_mut().for_each(fix);
+        self.home.iter_mut().for_each(fix);
         self.children.iter_mut().for_each(fix);
         self.scope.templated.iter_mut().for_each(fix);
         self.parts.iter_mut().for_each(|p| fix(&mut p.1));
@@ -148,6 +158,7 @@ impl Node {
         }
         match &mut self.state {
             State::Items(items) => items.iter_mut().for_each(fix),
+            State::Grid(grid) => grid.columns.iter_mut().for_each(fix),
             State::Rows(rows) => {
                 rows.made.iter_mut().for_each(|r| fix(&mut r.1));
                 rows.panel.iter_mut().for_each(fix);
@@ -209,12 +220,16 @@ pub(crate) struct Tree {
     pub loading: u32,
     /// Значение пришло из модели и обратно не отправляется.
     pub from_model: bool,
+    /// `SelectedIndex` меняется вместе с набором выбранных строк.
+    pub choosing: bool,
     pub components: usize,
     /// Свои контролы, для которых ещё не созданы структуры Rust.
     pub new_components: Vec<NewComponent>,
     pub input: crate::input::InputState,
     /// Открытые `Popup`, верхний последний.
     pub popups: Vec<NodeId>,
+    /// Таблицы, строки которых пора упорядочить.
+    pub unsorted: Vec<NodeId>,
     /// Элементы, которым нужно событие `Loaded`.
     pub unloaded: Vec<NodeId>,
     /// Сообщения о неверных привязках и ресурсах; одинаковые не повторяются.
@@ -228,6 +243,8 @@ pub(crate) struct Tree {
     pub key: usize,
     pub window: Option<std::sync::Arc<winit::window::Window>>,
     pub requests: Vec<crate::window_handle::Request>,
+    /// Просьбы к страницам `WebView` и `MediaElement`.
+    pub web_calls: Vec<(NodeId, crate::web::WebCall)>,
     pub timers: Vec<crate::window_handle::Timer>,
     pub last_timer: u64,
     /// Диалог закрыт с согласием.
@@ -317,10 +334,12 @@ impl Tree {
             pass: 0,
             loading: 0,
             from_model: false,
+            choosing: false,
             components: 1,
             new_components: Vec::new(),
             input: Default::default(),
             popups: Vec::new(),
+            unsorted: Vec::new(),
             unloaded: Vec::new(),
             warnings: Vec::new(),
             images: HashMap::new(),
@@ -329,6 +348,7 @@ impl Tree {
             key: 0,
             window: None,
             requests: Vec::new(),
+            web_calls: Vec::new(),
             timers: Vec::new(),
             last_timer: 0,
             accepted: false,
@@ -358,6 +378,7 @@ impl Tree {
             ty,
             user: None,
             parent,
+            home: None,
             children: Vec::new(),
             slots: Vec::new(),
             animations: Vec::new(),
@@ -376,6 +397,9 @@ impl Tree {
             rect: Rect::default(),
             measured: Vec::new(),
             pass: 0,
+            order: None,
+            selected: Vec::new(),
+            anchor: 0,
             state: State::for_type(ty),
         });
         self.layout_dirty = true;
@@ -398,7 +422,7 @@ impl Tree {
         let mut inner = node.children.clone();
         // Содержимое может быть ещё не показано: оно живёт только в свойстве.
         inner.extend(node.held());
-        inner.extend(node.state.owned());
+        let owned = node.state.owned();
         let entry = &mut self.entries[id.index as usize];
         entry.node = None;
         self.free.push(id.index);
@@ -407,8 +431,25 @@ impl Tree {
         self.input.forget(id);
         self.layout_dirty = true;
         for child in inner {
+            match self.node(child).and_then(|n| n.home).filter(|&h| self.exists(h)) {
+                // Чужое возвращается хозяину.
+                Some(home) => self[child].parent = Some(home),
+                None => self.destroy(child),
+            }
+        }
+        for child in owned {
             self.destroy(child);
         }
+    }
+
+    /// Все живые элементы, в том числе не показанные: закрытые меню, невыбранные вкладки.
+    pub fn everything(&self) -> Vec<NodeId> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.node.is_some())
+            .map(|(i, e)| NodeId { index: i as u32, generation: e.generation })
+            .collect()
     }
 
     /// Все элементы от этого вглубь.
@@ -540,7 +581,12 @@ impl Tree {
 
     /// Меняет значение от имени программы или пользователя.
     pub fn set(&mut self, id: NodeId, prop: Prop, value: impl Into<Value>) {
-        self.put(id, prop, Level::Local, value.into(), None);
+        // Привязка из стиля строк остаётся главной: значение придёт к ней же через модель.
+        let bound = self.binds.iter().find_map(|b| match b.target {
+            BindTarget::Prop(q, level) if q == prop && b.node == id && b.is_two_way() => Some(level),
+            _ => None,
+        });
+        self.put(id, prop, bound.unwrap_or(Level::Local), value.into(), None);
     }
 
     pub(crate) fn put(
@@ -736,10 +782,12 @@ impl Tree {
 
     /// Ищет заново все `{DynamicResource}`: сменилась тема или ресурсы.
     pub fn refresh_resources(&mut self) {
-        let Some(root) = self.root else { return };
+        if self.root.is_none() {
+            return;
+        }
         // Смена темы — мгновенная, без сотен переходов.
         self.loading += 1;
-        for id in self.subtree(root) {
+        for id in self.everything() {
             let slots: Vec<(Prop, Level, Rc<str>)> = match self.node(id) {
                 Some(node) => node
                     .slots
@@ -845,6 +893,9 @@ impl Tree {
                 Some(value) => self.put(id, prop, level, self.fitted(prop, value), Some(key.clone())),
                 None => self.warn(format!("нет ресурса `{key}`")),
             },
+            Expr::Binding(binding) if self.context.kind(prop) == Kind::Binding => {
+                self.put(id, prop, level, Value::Binding(binding.clone()), None);
+            }
             Expr::Binding(binding) => self.bind(id, prop, level, binding),
             Expr::Transitions(list) => {
                 self.put(id, prop, level, Value::Transitions(list.clone()), None);
@@ -874,7 +925,7 @@ impl Tree {
             Expr::Children(items) => {
                 let created: Vec<NodeId> =
                     items.iter().map(|e| self.instantiate(e, Some(id), scope)).collect();
-                self.adopt_children(id, created);
+                self.adopt_children(id, prop, created);
             }
         }
     }
@@ -888,7 +939,7 @@ impl Tree {
         }
     }
 
-    fn bind(&mut self, id: NodeId, prop: Prop, level: Level, binding: &Rc<Binding>) {
+    pub(crate) fn bind(&mut self, id: NodeId, prop: Prop, level: Level, binding: &Rc<Binding>) {
         if prop == p::DataContext {
             // Контекст — это место в модели, а не копия значения.
             let outer = self[id].parent.map_or_else(Place::root, |parent| self.inner_place(parent));
@@ -964,8 +1015,19 @@ impl Tree {
                 || matches!(b.target, BindTarget::Prop(_, level) if level != Level::Style && level != Level::Theme)
         });
 
+        // Кнопки на панели инструментов плоские, а черта между ними — стоячая.
+        let on_bar = self[id].parent.is_some_and(|q| self.exists(q) && self[q].ty == T::ToolBar);
+        let flat = match ty {
+            T::Button | T::RepeatButton => "ToolBarButtonStyle",
+            T::ToggleButton => "ToolBarToggleButtonStyle",
+            T::Separator => "ToolBarSeparatorStyle",
+            _ => "",
+        };
         let mut theme = None;
-        let mut at = Some(ty);
+        if on_bar && !flat.is_empty() {
+            theme = find_entry(&self.theme, &Key::Name(flat.into()), self.dark);
+        }
+        let mut at = theme.is_none().then_some(ty);
         while let Some(t) = at {
             theme = find_entry(&self.theme, &Key::Type(t), self.dark);
             if theme.is_some() {
@@ -1060,7 +1122,7 @@ impl Tree {
         }
     }
 
-    fn part(&self, id: NodeId, name: &str) -> Option<NodeId> {
+    pub(crate) fn part(&self, id: NodeId, name: &str) -> Option<NodeId> {
         self[id].parts.iter().find(|(n, _)| **n == *name).map(|(_, id)| *id).filter(|&n| self.exists(n))
     }
 
@@ -1078,7 +1140,11 @@ impl Tree {
                         Some(name) => self.part(id, name),
                         None => Some(id),
                     };
-                    node.is_some_and(|n| self.target(n, *prop) == Value::from(value))
+                    node.is_some_and(|n| {
+                        let (now, wanted) = (self.target(n, *prop), Value::from(value));
+                        // Незаданный текст и пустой — одно и то же.
+                        now == wanted || (now.is_null() && wanted.is_null())
+                    })
                 }
             });
             if !met {

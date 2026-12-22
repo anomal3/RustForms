@@ -154,12 +154,40 @@ impl Project {
         known
     }
 
-    /// Создаёт обработчик события по умолчанию для тега в этом месте.
-    pub fn handler(&self, text: &str, offset: usize) -> Result<Handler, String> {
+    /// Свои контролы из папки этого файла: модуль и имя. Дальше разметка их не ищет.
+    pub fn own_controls(&self) -> Vec<(String, String)> {
+        let path = self.root.join(&self.file);
+        let Some(folder) = path.parent() else { return Vec::new() };
+        let inside = folder.strip_prefix(self.root.join("src")).ok();
+        let base: String =
+            inside.into_iter().flat_map(|q| q.iter()).map(|q| format!("::{}", q.to_string_lossy())).collect();
+        let mut out: Vec<(String, String)> = fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|q| q.extension().is_some_and(|e| e == "xaml") && *q != path)
+            .filter_map(|q| {
+                let root = xml::parse(&fs::read_to_string(&q).ok()?).ok()?;
+                let class = root.attributes.iter().find(|a| a.name == "x:Class")?.value.rsplit(['.', ':']).next()?.to_owned();
+                let stem = q.file_stem()?.to_str()?.to_owned();
+                (root.name == "UserControl" && stem == snake(&class)).then(|| (format!("crate{base}::{stem}"), class))
+            })
+            .collect();
+        out.sort_by(|a, b| a.1.cmp(&b.1));
+        out
+    }
+
+    /// Создаёт обработчик события для тега в этом месте; без имени — главного события элемента.
+    pub fn handler(&self, text: &str, offset: usize, event: Option<&str>) -> Result<Handler, String> {
         let root = xml::parse(text).map_err(|e| e.to_string())?;
         let tag = tag_at(&root, offset).ok_or("здесь нет элемента")?;
         let ty = T::find(&tag.name).unwrap_or(T::UserControl);
-        let event = Event::default_for(ty).def().name;
+        let event = match event {
+            Some(name) => Event::find(ty, name).ok_or_else(|| format!("нет события `{name}`"))?,
+            None => Event::default_for(ty),
+        };
+        let event = event.def().name;
         let class = root
             .attributes
             .iter()

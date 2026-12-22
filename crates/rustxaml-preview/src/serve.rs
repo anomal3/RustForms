@@ -17,7 +17,11 @@ use rustxaml::{
 use rustxaml_markup::{FileError, complete::{CompletionKind, complete}};
 use serde_json::{Value, json};
 
-use crate::{json::Json, project::Project};
+use crate::{
+    design::{Designer, Mouse, Plan, TOOLBOX, apply},
+    json::Json,
+    project::Project,
+};
 
 pub struct Server {
     project: Project,
@@ -127,9 +131,35 @@ impl Server {
                     .collect();
                 json!({ "from": to_utf16(&text, from), "items": items })
             }
+            "toolbox" => {
+                let groups: Vec<Value> = TOOLBOX
+                    .iter()
+                    .map(|(name, items)| {
+                        let items: Vec<Value> = items
+                            .iter()
+                            .map(|n| json!({ "type": n, "doc": rustxaml_markup::schema::T::find(n).map_or("", |t| t.def().doc) }))
+                            .collect();
+                        json!({ "name": name, "items": items })
+                    })
+                    .collect();
+                let mut groups: Vec<Value> = groups;
+                let own: Vec<Value> = self
+                    .project
+                    .own_controls()
+                    .into_iter()
+                    .map(|(module, name)| json!({ "type": format!("{module}:{name}"), "title": name, "doc": format!("Свой контрол из {module}") }))
+                    .collect();
+                if !own.is_empty() {
+                    groups.insert(0, json!({ "name": "Свои", "items": own }));
+                }
+                json!({ "groups": groups })
+            }
+            "inspect" => self.inspect(request).unwrap_or_else(|e| json!({ "error": e })),
+            // `track` только показывает, что будет, `apply` отдаёт и правки.
+            "track" | "apply" => self.plan(request).unwrap_or_else(|e| json!({ "error": e })),
             "handler" => {
                 let offset = to_byte(&text, number("offset").unwrap_or(0.0) as usize);
-                match self.project.handler(&text, offset) {
+                match self.project.handler(&text, offset, request["event"].as_str()) {
                     Ok(h) => json!({
                         "insert": h.insert.map(|(at, new)| json!({ "offset": to_utf16(&text, at), "text": new })),
                         "file": h.file.display().to_string(),
@@ -184,6 +214,81 @@ impl Server {
             "image": image, "width": width, "height": height,
             "ownWidth": own.0, "ownHeight": own.1, "errors": [], "warnings": warnings,
         })
+    }
+
+    fn designer(&self) -> Result<Designer<'_>, String> {
+        let preview = self.preview.as_ref().ok_or("просмотр ещё не построен")?;
+        Designer::new(&self.text, preview)
+    }
+
+    fn inspect(&self, request: &Value) -> Result<Value, String> {
+        let offset = to_byte(&self.text, request["offset"].as_f64().unwrap_or(0.0) as usize);
+        let seen = self.designer()?.inspect(offset)?;
+        let rows: Vec<Value> = seen
+            .rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.name, "group": r.group, "value": r.value, "shown": r.shown, "editor": r.editor,
+                    "options": r.options, "doc": r.doc, "nested": r.nested,
+                })
+            })
+            .collect();
+        let events: Vec<Value> =
+            seen.events.iter().map(|(name, value, doc)| json!({ "name": name, "value": value, "doc": doc })).collect();
+        let path: Vec<Value> =
+            seen.path.iter().map(|(at, title)| json!({ "offset": to_utf16(&self.text, *at), "title": title })).collect();
+        Ok(json!({ "title": seen.title, "root": seen.is_root, "path": path, "rows": rows, "events": events,
+            "lines": seen.lines.map(|(rows, columns)| json!({ "rows": rows, "columns": columns })) }))
+    }
+
+    fn plan(&self, request: &Value) -> Result<Value, String> {
+        if request["text"].as_str().is_some_and(|t| t != self.text) {
+            return Err("текст уже изменился".into());
+        }
+        let number = |key: &str| request[key].as_f64().unwrap_or(0.0) as f32;
+        let name = |key: &str| request[key].as_str().unwrap_or("");
+        let offset = |key: &str| to_byte(&self.text, request[key].as_f64().unwrap_or(0.0) as usize);
+        let mouse = Mouse { x: number("px"), y: number("py"), snap: number("snap") };
+        let d = self.designer()?;
+        let many: Vec<usize> = request["offsets"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_f64).map(|v| to_byte(&self.text, v as usize)).collect())
+            .unwrap_or_default();
+        let (columns, index) = (request["columns"].as_bool().unwrap_or(true), number("index").max(0.0) as usize);
+        let plan: Plan = match name("mode") {
+            "move" if many.len() > 1 => d.shift_all(&many, number("dx"), number("dy")),
+            "delete" if many.len() > 1 => d.delete_all(&many),
+            "set" if many.len() > 1 => d.set_all(&many, name("name"), request["value"].as_str()),
+            "align" => d.align(&many, name("how")),
+            "line" => d.move_line(offset("offset"), columns, index, number("by")),
+            "addline" => d.change_lines(offset("offset"), columns, 0, Some(number("at"))),
+            "dropline" => d.change_lines(offset("offset"), columns, index, None),
+            "insert" if request["into"].is_number() => d.append(name("type"), offset("into")),
+            "insert" => d.insert(name("type"), &mouse),
+            "move" => d.relocate(offset("offset"), number("x"), number("y"), &mouse),
+            "resize" => {
+                let rect = [number("x"), number("y"), number("w"), number("h")];
+                d.resize(offset("offset"), rect, [number("ex") as i8, number("ey") as i8], &mouse)
+            }
+            "delete" => d.delete(offset("offset")),
+            "duplicate" => d.duplicate(offset("offset")),
+            "set" => d.set(offset("offset"), name("name"), request["value"].as_str()),
+            other => Err(format!("неизвестное действие `{other}`")),
+        }?;
+        let mut reply = json!({
+            "ghost": plan.ghost, "container": plan.container, "line": plan.line, "guides": plan.guides, "label": plan.label,
+        });
+        if request["op"] == "apply" {
+            let edits: Vec<Value> = plan
+                .edits
+                .iter()
+                .map(|e| json!({ "start": to_utf16(&self.text, e.start), "end": to_utf16(&self.text, e.end), "text": e.text }))
+                .collect();
+            reply["edits"] = edits.into();
+            reply["select"] = to_utf16(&apply(&self.text, &plan.edits), plan.select).into();
+        }
+        Ok(reply)
     }
 
     fn found(&self, f: impl FnOnce(&Preview) -> Option<rustxaml::preview::Found>) -> Value {
@@ -261,6 +366,28 @@ mod tests {
         assert_eq!(String::from_utf16(&units[from..to]).unwrap(), "Button Content=\"Ок\"/>");
         let at = s.handle(&json!({ "op": "at", "offset": from + 3 }));
         assert_eq!(at["type"], "Button");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn design_edits_are_in_utf16() {
+        let (dir, mut s) = project("design");
+        s.handle(&json!({ "op": "render", "text": XAML, "dark": false }));
+        let units: Vec<u16> = XAML.encode_utf16().collect();
+        let button = XAML[..XAML.find("Button").unwrap()].encode_utf16().count();
+        let r = s.handle(&json!({ "op": "apply", "mode": "set", "offset": button, "name": "Content", "value": "Да", "text": XAML }));
+        let e = &r["edits"][0];
+        let (from, to) = (e["start"].as_u64().unwrap() as usize, e["end"].as_u64().unwrap() as usize);
+        assert_eq!(String::from_utf16(&units[from..to]).unwrap(), "Ок", "{r}");
+        assert_eq!(r["select"].as_u64(), Some(button as u64));
+        let r = s.handle(&json!({ "op": "track", "mode": "insert", "type": "CheckBox", "px": 10, "py": 90, "snap": 4 }));
+        assert!(r["edits"].is_null() && r["line"].is_array() && r["label"] == "StackPanel", "{r}");
+        let r = s.handle(&json!({ "op": "inspect", "offset": button }));
+        assert_eq!((r["title"].as_str(), r["events"][0]["name"].as_str()), (Some("Button"), Some("Click")));
+        assert!(s.handle(&json!({ "op": "apply", "mode": "delete", "offset": button, "text": "<Window/>" }))["error"].is_string());
+        assert!(s.handle(&json!({ "op": "toolbox" }))["groups"].as_array().unwrap().len() > 4);
+        let r = s.handle(&json!({ "op": "handler", "text": XAML, "offset": button, "event": "DoubleTapped" }));
+        assert_eq!(r["insert"]["text"], " DoubleTapped=\"button_double_tapped\"", "{r}");
         fs::remove_dir_all(dir).unwrap();
     }
 

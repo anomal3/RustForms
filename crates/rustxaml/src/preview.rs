@@ -5,14 +5,18 @@ use std::{any::Any, cell::RefCell, rc::Rc};
 use rustxaml_markup::{
     Context, Element as Markup, Expr, FileError, Object,
     document::Set,
-    schema::{T, p},
+    schema::{Kind, Prop, T, p},
+    value::BrushLiteral,
 };
 use rustxaml_render::Point;
 
 use crate::{
+    controls::State,
     data::{Bindable, Data, Seg},
     events::RoutedArgs,
     host::{Component, Host, Names, plant, prepare},
+    tree::{NodeId, Tree},
+    value::Value,
 };
 
 /// Стоит на месте структуры окна: данные — из примера, обработчики ничего не делают.
@@ -87,6 +91,30 @@ pub struct PreviewOptions {
     pub folder: Option<std::path::PathBuf>,
 }
 
+fn round(v: f32) -> String {
+    ((v * 100.0).round() / 100.0).to_string()
+}
+
+fn written(kind: Kind, value: &Value) -> String {
+    match (kind, value) {
+        (_, Value::Number(v)) if v.is_nan() => "Auto".into(),
+        (_, Value::Number(v)) if v.is_infinite() => "Infinity".into(),
+        (_, Value::Number(v)) => round(*v),
+        (_, Value::Bool(v)) => if *v { "True" } else { "False" }.into(),
+        (Kind::Enum(names), Value::Enum(i)) => names.get(*i as usize).copied().unwrap_or("").into(),
+        (_, Value::Thickness(v) | Value::CornerRadius(v)) => {
+            let all = v.map(round);
+            if all.iter().all(|x| *x == all[0]) { all[0].clone() } else { all.join(",") }
+        }
+        (_, Value::Brush(b)) => match &**b {
+            BrushLiteral::Solid(c) if c >> 24 == 255 => format!("#{:06X}", c & 0x00ff_ffff),
+            BrushLiteral::Solid(c) => format!("#{c:08X}"),
+            _ => String::new(),
+        },
+        (_, value) => value.shown(),
+    }
+}
+
 /// Имена ресурсов встроенной темы — для подсказок.
 pub fn theme_keys() -> Vec<String> {
     crate::theme::keys()
@@ -148,6 +176,40 @@ pub fn preview(
     Ok(Preview { host, calls })
 }
 
+/// Как панель расставляет вложенное.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Layout {
+    /// Начало и длина каждой строки и каждого столбца.
+    Grid { rows: Vec<[f32; 2]>, columns: Vec<[f32; 2]> },
+    /// Друг за другом: `StackPanel`, списки, заголовки вкладок.
+    Stack { vertical: bool },
+    Wrap { vertical: bool },
+    Dock,
+    Canvas,
+    /// Один вложенный элемент или ни одного.
+    Single,
+}
+
+/// Элемент разметки и всё, что нужно, чтобы двигать его мышью. Прямоугольники — в окне.
+#[derive(Clone, Debug)]
+pub struct Part {
+    /// Место тега в файле.
+    pub start: usize,
+    pub end: usize,
+    pub ty: T,
+    pub bounds: [f32; 4],
+    /// Место, которое отвёл элементу внешний: ячейка таблицы или вся рамка.
+    pub slot: [f32; 4],
+    pub margin: [f32; 4],
+    /// `HorizontalAlignment` и `VerticalAlignment`: 0 — к началу, 1 — центр, 2 — к концу, 3 — растянут.
+    pub align: [u8; 2],
+    /// Заданы ли `Width` и `Height`.
+    pub sized: [bool; 2],
+    pub layout: Layout,
+    /// Где стоит вложенное: без рамки и отступа.
+    pub content: [f32; 4],
+}
+
 /// Элемент под точкой просмотра.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
@@ -200,7 +262,117 @@ impl Preview {
         self.describe(&tree, id)
     }
 
-    fn describe(&self, tree: &crate::tree::Tree, id: crate::tree::NodeId) -> Option<Found> {
+    fn node_at_start(tree: &Tree, start: usize) -> Option<NodeId> {
+        let file = tree[tree.root?].origin?.0;
+        tree.everything()
+            .into_iter()
+            .filter(|&n| tree[n].origin.is_some_and(|o| o.0 == file && o.1 == start))
+            // Текст между тегами хранится в Run с местом внешнего тега.
+            .min_by_key(|&n| tree[n].ty == T::Run)
+    }
+
+    /// Элемент, тег которого начинается здесь.
+    pub fn part(&self, start: usize) -> Option<Part> {
+        let mut tree = self.host.tree.borrow_mut();
+        let id = Self::node_at_start(&tree, start)?;
+        let (_, start, end) = tree[id].origin?;
+        let flat = |r: rustxaml_render::Rect| [r.x, r.y, r.width, r.height];
+        let own = tree.window_rect(id);
+        let outer = tree[id].parent.filter(|&q| tree.exists(q));
+        let slot = match outer {
+            Some(outer) => {
+                let content = tree.content_rect(outer);
+                if tree[outer].ty == T::Grid {
+                    let (rows, columns) = tree.grid_lines(outer);
+                    let cell = |lines: &[[f32; 2]], at: f32, span: f32| {
+                        let last = lines.len().saturating_sub(1);
+                        let first = (at.max(0.0) as usize).min(last);
+                        let end = (first + span.max(1.0) as usize - 1).min(last);
+                        lines.get(first).map_or([0.0; 2], |l| [l[0], lines[end][0] + lines[end][1] - l[0]])
+                    };
+                    let x = cell(&columns, tree.number(id, p::GridColumn), tree.number(id, p::GridColumnSpan));
+                    let y = cell(&rows, tree.number(id, p::GridRow), tree.number(id, p::GridRowSpan));
+                    [x[0], y[0], x[1], y[1]]
+                } else {
+                    content
+                }
+            }
+            None => flat(own),
+        };
+        let content = tree.content_rect(id);
+        let layout = match tree[id].ty {
+            T::Grid => {
+                let (rows, columns) = tree.grid_lines(id);
+                Layout::Grid { rows, columns }
+            }
+            T::WrapPanel => {
+                Layout::Wrap { vertical: tree.option(id, p::Orientation) == 0 && tree.is_set(id, p::Orientation) }
+            }
+            T::StackPanel => Layout::Stack { vertical: tree.option(id, p::Orientation) == 0 },
+            T::TabControl | T::Menu | T::ToolBar | T::StatusBar => Layout::Stack { vertical: false },
+            T::UniformGrid => Layout::Wrap { vertical: false },
+            ty if ty.is(T::ItemsControl) => Layout::Stack { vertical: true },
+            T::DockPanel => Layout::Dock,
+            T::Canvas => Layout::Canvas,
+            _ => Layout::Single,
+        };
+        Some(Part {
+            start,
+            end,
+            ty: tree[id].ty,
+            bounds: flat(own),
+            slot,
+            margin: tree.sides(id, p::Margin),
+            align: [tree.option(id, p::HorizontalAlignment), tree.option(id, p::VerticalAlignment)],
+            sized: [!tree.number(id, p::Width).is_nan(), !tree.number(id, p::Height).is_nan()],
+            layout,
+            content,
+        })
+    }
+
+    /// Теги элементов этого файла, внутри которых лежит точка, от внутреннего к внешнему.
+    /// Прозрачные панели, которых мышь не замечает, тоже здесь.
+    pub fn stack_at(&self, x: f32, y: f32) -> Vec<usize> {
+        let tree = self.host.tree.borrow();
+        let Some(root) = tree.root else { return Vec::new() };
+        let Some(file) = tree[root].origin.map(|o| o.0) else { return Vec::new() };
+        let mut out = Vec::new();
+        let mut at = Some(root);
+        while let Some(id) = at {
+            if let Some(origin) = tree[id].origin.filter(|o| o.0 == file) {
+                out.push(origin.1);
+            }
+            // Пустая вкладка места не занимает, но класть в неё можно.
+            if tree[id].ty == T::TabControl
+                && let State::Items(items) = &tree[id].state
+                && let Some(item) = items.get(tree.number(id, p::SelectedIndex).max(0.0) as usize)
+                && let Some(origin) = tree[*item].origin.filter(|o| o.0 == file)
+                && !tree.presenter_of(id).is_some_and(|q| tree.window_rect(q).contains(Point::new(x, y)))
+            {
+                out.push(origin.1);
+            }
+            at = tree.painted_children(id).into_iter().rev().find(|&c| {
+                tree[c].ty != T::Popup
+                    && tree.option(c, p::Visibility) == 0
+                    && tree.window_rect(c).contains(Point::new(x, y))
+                    && tree.has_origin_inside(c, file)
+            });
+        }
+        out.reverse();
+        out.dedup();
+        out
+    }
+
+    /// Действующее значение свойства в том виде, как его пишут в разметке.
+    pub fn effective(&self, start: usize, prop: Prop) -> String {
+        let tree = self.host.tree.borrow();
+        match Self::node_at_start(&tree, start) {
+            Some(id) => written(tree.context.kind(prop), &tree.get(id, prop)),
+            None => String::new(),
+        }
+    }
+
+    fn describe(&self, tree: &Tree, id: NodeId) -> Option<Found> {
         let (_, start, end) = tree[id].origin?;
         let r = tree.window_rect(id);
         Some(Found {

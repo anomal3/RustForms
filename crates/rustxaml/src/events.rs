@@ -16,6 +16,8 @@ pub(crate) struct Details {
     /// В координатах окна.
     pub position: Point,
     pub wheel: f32,
+    /// Сообщение страницы или её адрес.
+    pub text: String,
 }
 
 /// То, что дерево просит сделать хозяина: он один видит структуры пользователя.
@@ -74,6 +76,11 @@ impl RoutedArgs {
     /// Мышь в координатах окна.
     pub fn window_position(&self) -> Point {
         self.details.position
+    }
+
+    /// Текст события: адрес страницы в `NavigationCompleted`, сообщение в `WebMessageReceived`.
+    pub fn text(&self) -> &str {
+        &self.details.text
     }
 
     /// Строк прокрутки; вверх — больше нуля.

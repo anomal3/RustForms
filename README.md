@@ -12,7 +12,7 @@ fn button1_click(&mut self, _ui: &mut Ui, _e: &ClickArgs) {
 
 ## RustXaml: окна с разметкой XAML
 
-Второй фреймворк в этом же репозитории — «WPF на Rust»: разметка, стили, шаблоны, привязки и темы в духе WinUI 3, отрисовка видеокартой, живой просмотр в RustRover. Не зависит от RustForms: выбирайте то, что ближе.
+Второй фреймворк в этом же репозитории — «WPF на Rust»: разметка, стили, шаблоны, привязки и темы в духе WinUI 3, отрисовка видеокартой, живой просмотр и дизайнер мышью в RustRover, таблица, дерево, меню и вкладки. Не зависит от RustForms: выбирайте то, что ближе.
 
 | | |
 |---|---|
@@ -23,7 +23,7 @@ fn button1_click(&mut self, _ui: &mut Ui, _e: &ClickArgs) {
 <Button Content="Сохранить" Style="{StaticResource AccentButtonStyle}" Click="save_click"/>
 ```
 
-Подробно: **[docs/rustxaml.md](docs/rustxaml.md)**. Примеры: `cargo run -p xaml-gallery`, `cargo run -p xaml-todo`. Дальше эта страница — о RustForms.
+Подробно: **[docs/rustxaml.md](docs/rustxaml.md)**. Примеры: `cargo run -p xaml-gallery`, `cargo run -p xaml-todo`, `cargo run -p xaml-web`. Дальше эта страница — о RustForms.
 
 > Проект на ранней стадии: API ещё меняется.
 
@@ -363,7 +363,7 @@ crates/rustxaml-macros      #[xaml], #[derive(ViewModel)], #[commands]
 crates/rustxaml-preview     живой просмотр, создание окон и проектов
 plugins/rustrover           плагин RustRover (Java)
 plugins/visualstudio        расширение Visual Studio (C#)
-examples/                   hello, custom, dialogs, xaml-gallery, xaml-todo
+examples/                   hello, custom, dialogs, xaml-gallery, xaml-todo, xaml-web
 ```
 
 Проверка: `cargo test` и `cargo clippy --all-targets`.

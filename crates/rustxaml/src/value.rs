@@ -3,7 +3,7 @@ use std::rc::Rc;
 use rustxaml_markup::{
     document::{Dictionary, Style, Template, Transition},
     schema::{Kind, Prop},
-    value::{BrushLiteral, GridLength, Literal, TransformStep},
+    value::{Binding, BrushLiteral, GridLength, Literal, TransformStep},
 };
 use rustxaml_render::{Brush, Color, Image, Point, Rect, Transform};
 
@@ -40,6 +40,8 @@ pub enum Value {
     Node(NodeId),
     /// Данные модели: место и то, что там лежит сейчас.
     Data(Rc<(Place, Data)>),
+    /// Сама привязка: какое поле показывает столбец таблицы.
+    Binding(Rc<Binding>),
     /// Значение свойства контрола, которому принадлежит шаблон.
     Link(Prop),
 }
@@ -69,6 +71,7 @@ impl PartialEq for Value {
             (V::Image(a), V::Image(b)) => Rc::ptr_eq(a, b),
             (V::Node(a), V::Node(b)) => a == b,
             (V::Data(a), V::Data(b)) => a == b,
+            (V::Binding(a), V::Binding(b)) => Rc::ptr_eq(a, b),
             (V::Link(a), V::Link(b)) => a == b,
             _ => false,
         }

@@ -32,6 +32,8 @@ import com.intellij.ui.components.JBScrollPane;
 import com.intellij.ui.scale.JBUIScale;
 import dev.rustforms.rustrover.ui.Session;
 import dev.rustforms.rustrover.ui.XamlModel;
+import dev.rustforms.rustrover.ui.XamlProperties;
+import dev.rustforms.rustrover.ui.XamlToolbox;
 import java.awt.BorderLayout;
 import java.beans.PropertyChangeListener;
 import java.io.IOException;
@@ -61,6 +63,8 @@ final class XamlEditor extends UserDataHolderBase implements FileEditor, XamlMod
     private Session session;
     private XamlModel model;
     private ActionToolbar bar;
+    private XamlToolbox toolbox;
+    private JComponent properties;
     private String failure;
 
     XamlEditor(Project project, VirtualFile file, TextEditor text) {
@@ -83,6 +87,8 @@ final class XamlEditor extends UserDataHolderBase implements FileEditor, XamlMod
         model = new XamlModel(session, this);
         file.putUserData(MODEL, model);
         model.setScreenScale(JBUIScale.sysScale(root));
+        toolbox = new XamlToolbox(model);
+        properties = new XamlProperties(model);
         status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
         root.add(toolbar(), BorderLayout.NORTH);
         root.add(new JBScrollPane(model.canvas()));
@@ -140,8 +146,24 @@ final class XamlEditor extends UserDataHolderBase implements FileEditor, XamlMod
         group.add(action("Увеличить", AllIcons.General.ZoomIn, () -> model.setZoom(model.zoom() * 1.25)));
         group.add(action("Настоящий размер", AllIcons.General.ActualZoom, () -> model.setZoom(1)));
         group.addSeparator();
+        group.add(action("Удалить элемент", AllIcons.Actions.GC, () -> model.delete()));
+        group.add(action("Копия элемента", AllIcons.Actions.Copy, () -> model.duplicate()));
+        DefaultActionGroup align = new DefaultActionGroup("Выровнять по последнему выбранному", true);
+        align.getTemplatePresentation().setIcon(AllIcons.Graph.Layout);
+        String[][] ways = {{"По левому краю", "left"}, {"По центру", "center"}, {"По правому краю", "right"}, null,
+                {"По верхнему краю", "top"}, {"По середине", "middle"}, {"По нижнему краю", "bottom"}, null,
+                {"Одинаковая ширина", "width"}, {"Одинаковая высота", "height"}};
+        for (String[] way : ways) {
+            if (way == null) {
+                align.addSeparator();
+            } else {
+                align.add(action(way[0], null, () -> model.align(way[1])));
+            }
+        }
+        group.add(align);
         group.add(action("Создать обработчик", AllIcons.Actions.Lightning,
-                () -> model.createHandler(text.getEditor().getCaretModel().getOffset())));
+                () -> model.createHandler(text.getEditor().getCaretModel().getOffset(), null)));
+        group.add(action("Toolbox и Properties", AllIcons.Toolwindows.ToolWindowPalette, () -> SideWindow.open(project)));
         group.add(action("Запустить", AllIcons.Actions.Execute, () -> Designer.cargoRun(project, file)));
         bar = ActionManager.getInstance().createActionToolbar("RustXamlPreview", group, true);
         bar.setTargetComponent(root);
@@ -186,7 +208,35 @@ final class XamlEditor extends UserDataHolderBase implements FileEditor, XamlMod
                 DaemonCodeAnalyzer.getInstance(project).restart(psi, "rustxaml");
             }
         });
-        caret.restart();
+        // Картинка новая: рамка и свойства должны ей соответствовать.
+        if (!typing.isRunning()) {
+            model.caretMoved(text.getEditor().getCaretModel().getOffset());
+        }
+    }
+
+    @Override
+    public void edit(String name, List<XamlModel.Edit> edits, int select) {
+        Document document = text.getEditor().getDocument();
+        ApplicationManager.getApplication().invokeLater(() -> {
+            WriteCommandAction.runWriteCommandAction(project, name, null, () -> {
+                for (XamlModel.Edit e : edits) {
+                    document.replaceString(e.start(), e.end(), e.text());
+                }
+            });
+            text.getEditor().getCaretModel().moveToOffset(Math.min(select, document.getTextLength()));
+            text.getEditor().getScrollingModel().scrollToCaret(ScrollType.MAKE_VISIBLE);
+            // Свою правку показываем сразу, не дожидаясь паузы в наборе.
+            typing.stop();
+            send();
+        }, project.getDisposed());
+    }
+
+    JComponent toolbox() {
+        return toolbox;
+    }
+
+    JComponent properties() {
+        return properties;
     }
 
     @Override
@@ -225,8 +275,11 @@ final class XamlEditor extends UserDataHolderBase implements FileEditor, XamlMod
 
     @Override
     public void selectNotify() {
-        // Стили и данные могли измениться в других файлах.
+        // Стили, данные и свои контролы могли измениться в других файлах.
         send();
+        if (toolbox != null) {
+            toolbox.refresh();
+        }
     }
 
     @Override

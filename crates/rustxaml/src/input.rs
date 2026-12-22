@@ -40,9 +40,30 @@ pub(crate) struct InputState {
     pub clipboard: Clipboard,
     pub theme_changed: bool,
     pub modifiers: Modifiers,
+    /// Подсвеченный пункт меню.
+    pub menu_item: Option<NodeId>,
+    /// Какое подменю раскроется само и когда.
+    pub menu_wait: Option<(NodeId, f64)>,
+    /// Где открыто меню правой кнопки.
+    pub menu_at: Point,
+    /// Столбец таблицы, край которого тянут.
+    pub resize: Option<crate::grid::Resize>,
+    /// Граница `Grid`, которую тянут.
+    pub split: Option<crate::composite::Split>,
+    /// Таблица, столбец, который переставляют, и перед каким он встанет.
+    pub reorder: Option<(NodeId, usize, usize)>,
+    /// Диалог открыт, но фокус в него ещё не перешёл.
+    pub dialog_opened: Option<NodeId>,
+    /// Только что открытое поле правки ячейки и текст, который в него уже набрали.
+    pub fresh_editor: Option<(NodeId, Option<String>)>,
 }
 
 impl InputState {
+    /// Где мышь нажали в последний раз.
+    pub fn last_press(&self) -> Option<Point> {
+        self.last_click.map(|c| c.1)
+    }
+
     pub fn forget(&mut self, id: NodeId) {
         self.hover.retain(|n| *n != id);
         let clear = |slot: &mut Option<NodeId>| {
@@ -54,12 +75,13 @@ impl InputState {
         clear(&mut self.pressed_at);
         clear(&mut self.focus);
         clear(&mut self.tooltip);
+        clear(&mut self.menu_item);
     }
 }
 
 /// Ближайший контрол, который сам отвечает на нажатия.
 fn is_active(ty: T) -> bool {
-    [T::ButtonBase, T::ToggleSwitch, T::Slider, T::TextBox, T::PasswordBox, T::ComboBox, T::ListBoxItem]
+    [T::ButtonBase, T::ToggleSwitch, T::Slider, T::TextBox, T::PasswordBox, T::RichTextBox, T::Hyperlink, T::ComboBox, T::ListBoxItem, T::MenuItem, T::TreeViewItem, T::GridSplitter, T::ColorSpectrum, T::DatePicker, T::TimePicker]
         .iter()
         .any(|&t| ty.is(t))
 }
@@ -103,15 +125,27 @@ impl Tree {
         if node.ty == T::ScrollViewer && self.bar_at(id, local).is_some() {
             return Some(id);
         }
-        for child in self.painted_children(id).into_iter().rev() {
+        if inside && node.ty == T::TextBlock && let Some(link) = self.link_at(id, local) {
+            return Some(link);
+        }
+        if node.ty == T::Viewbox {
+            let (k, at) = self.viewbox(id);
+            local = Point::new((local.x - at.0) / k.0.max(1e-4), (local.y - at.1) / k.1.max(1e-4));
+        }
+        // Под закреплёнными столбцами прокрученных как бы нет.
+        let frozen = self.frozen_edge(id).filter(|f| local.x < f.1).map_or(usize::MAX, |f| f.0);
+        let mut children = self.painted_children(id);
+        children.truncate(frozen);
+        for child in children.into_iter().rev() {
             if let Some(found) = self.hit_in(child, local) {
                 return Some(found);
             }
         }
         // Прозрачная панель мышь не задерживает, контрол — всегда.
         let solid = match node.ty {
-            T::TextBlock | T::Image | T::Path | T::Rectangle | T::Ellipse | T::TextPresenter => true,
+            T::TextBlock | T::Image | T::Path | T::Rectangle | T::Ellipse | T::TextPresenter | T::ColorSpectrum => true,
             T::ScrollViewer | T::ItemsPresenter => true,
+            T::ContentDialog => false, // виден только в Popup
             ty if ty.is(T::Control) => true,
             _ => !self.get(id, p::Background).is_null(),
         };
@@ -134,7 +168,8 @@ impl Tree {
 
     /// Активный контрол, внутри которого находится элемент.
     fn active(&self, id: NodeId) -> Option<NodeId> {
-        self.ancestors(id).find(|&n| is_active(self[n].ty))
+        // Меню и список поверх окна не нажимают того, у кого они открыты.
+        self.ancestors(id).take_while(|&n| self[n].ty != T::Popup).find(|&n| is_active(self[n].ty))
     }
 
     pub fn mouse_move(&mut self, at: Point) {
@@ -154,7 +189,16 @@ impl Tree {
     }
 
     fn hover_changed(&mut self, found: Option<NodeId>) {
-        let now: Vec<NodeId> = found.map(|id| self.ancestors(id).collect()).unwrap_or_default();
+        let now: Vec<NodeId> = found
+            .map(|id| {
+                // Под меню правой кнопки элемент не считается наведённым.
+                let mut own = self.ancestors(id).collect::<Vec<_>>();
+                if let Some(end) = own.iter().position(|&n| self.is_menu_edge(n)) {
+                    own.truncate(end + 1);
+                }
+                own
+            })
+            .unwrap_or_default();
         let before = std::mem::replace(&mut self.input.hover, now.clone());
         // Полоса прокрутки становится шире под мышью.
         for &id in &now {
@@ -179,6 +223,8 @@ impl Tree {
             self.set_state(id, p::IsPointerOver, true);
             self.emit(Event::PointerEntered, id, self.details());
         }
+        let item = now.iter().copied().find(|&n| self[n].ty == T::MenuItem);
+        self.menu_hover(item);
         let tip = now.iter().copied().find(|&n| !self.get(n, p::ToolTip).is_null());
         if self.input.tip_wait.map(|t| t.0) != tip {
             self.hide_tooltip();
@@ -239,34 +285,57 @@ impl Tree {
                 return;
             }
         }
+        // Открытая правка заменила содержимое ячейки, и нажатого элемента больше нет.
+        if self.part_press(id) {
+            return;
+        }
+        if self.grid_press(id, clicks) || !self.exists(id) {
+            return;
+        }
         match self.active(id) {
             Some(control) if self.is_enabled(control) => {
                 self.input.pressed = Some(control);
                 self.set_state(control, p::IsPressed, true);
                 let ty = self[control].ty;
-                if !ty.is(T::ListBoxItem) {
+                if ty == T::TreeViewItem {
+                    if let Some(view) = self.tree_of(control) {
+                        self.focus(view, false);
+                    }
+                } else if !ty.is(T::ListBoxItem) {
                     self.focus(control, false);
                 } else if let Some((owner, _)) = self.row_of(control)
-                    && self[owner].ty == T::ListBox
+                    && !self.drops_down(owner)
                 {
                     self.focus(owner, false);
                 }
                 match ty {
                     T::Slider => self.slide(control, at),
-                    T::TextBox | T::PasswordBox => {
+                    T::ColorSpectrum => self.pick_color(control, at),
+                    T::GridSplitter => self.split_press(control),
+                    T::TextBox | T::PasswordBox | T::RichTextBox => {
                         self.edit_press(control, at, self.input.modifiers.shift, clicks);
                     }
                     T::RepeatButton => {
                         self.click(control);
                         self.input.repeat_at = Some(self.time + REPEAT_DELAY);
                     }
+                    T::MenuItem => {
+                        self.highlight(Some(control));
+                        self.open_submenu(control);
+                    }
+                    T::TreeViewItem if clicks == 2 && !self.on_expander(control, id) => {
+                        self.toggle_branch(control);
+                    }
                     _ => {}
                 }
             }
             Some(_) => {}
+            None if self.ancestors(id).any(|n| self[n].ty == T::Popup) => {}
             None => {
                 // Щелчок по пустому месту снимает фокус, а по списку — отдаёт ему.
-                let list = self.ancestors(id).find(|&n| self[n].ty == T::ListBox && self.is_enabled(n));
+                let list = self.ancestors(id).find(|&n| {
+                    matches!(self[n].ty, T::ListBox | T::DataGrid | T::TreeView) && self.is_enabled(n)
+                });
                 match list {
                     Some(list) => self.focus(list, false),
                     None => self.clear_focus(),
@@ -283,6 +352,20 @@ impl Tree {
         self.input.repeat_at = None;
         let found = self.hit(self.input.mouse);
         let pressed = self.input.pressed.take();
+        if self.input.resize.take().is_some() {
+            return;
+        }
+        self.input.split = None;
+        if let Some((grid, from, to)) = self.input.reorder.take() {
+            if let Some(header) = pressed {
+                self.set_state(header, p::IsPressed, false);
+            }
+            self.paint_dirty = true;
+            if self.exists(grid) {
+                self.move_column(grid, from, to);
+            }
+            return;
+        }
         if let Some(control) = pressed {
             if let Some(s) = self.scroll_mut(control)
                 && s.drag.take().is_some()
@@ -307,18 +390,30 @@ impl Tree {
         }
     }
 
-    pub fn right_up(&mut self) {
-        if let Some(id) = self.hit(self.input.mouse) {
-            self.emit(Event::RightTapped, id, self.details());
-        }
+    /// Стрелка, которая раскрывает ветку дерева.
+    fn on_expander(&self, item: NodeId, at: NodeId) -> bool {
+        self.flag(item, p::HasItems) && self.part(item, "Expander").is_some_and(|e| self.is_inside(at, e))
     }
 
     /// Мышь отпущена над тем же контролом.
     fn release(&mut self, id: NodeId) {
         match self[id].ty {
             T::RepeatButton => {}
+            T::Hyperlink => self.click(id),
+            T::MenuItem => {
+                if !self.flag(id, p::HasItems) {
+                    self.click(id);
+                }
+            }
+            T::TreeViewItem => {
+                if self.input.pressed_at.is_some_and(|at| self.exists(at) && self.on_expander(id, at)) {
+                    self.toggle_branch(id);
+                } else {
+                    self.set(id, p::IsSelected, true);
+                }
+            }
             ty if ty.is(T::ButtonBase) || ty == T::ToggleSwitch => self.click(id),
-            T::ComboBox => {
+            T::ComboBox | T::DatePicker | T::TimePicker => {
                 let open = self.flag(id, p::IsDropDownOpen);
                 self.open_combo(id, !open);
             }
@@ -326,7 +421,15 @@ impl Tree {
                 if let Some((owner, index)) = self.row_of(id)
                     && self[owner].ty.is(T::Selector)
                 {
-                    self.set(owner, p::SelectedIndex, index as f32);
+                    match self[owner].ty {
+                        // Строка таблицы выбрана ещё при нажатии.
+                        T::DataGrid => return,
+                        T::AutoSuggestBox => return self.choose_suggestion(owner, index),
+                        _ => self.select_click(owner, index),
+                    }
+                    if self[owner].ty == T::TabControl {
+                        self.scroll_to_row(owner, index);
+                    }
                     if self[owner].ty == T::ComboBox {
                         self.open_combo(owner, false);
                     }
@@ -338,18 +441,29 @@ impl Tree {
 
     /// Нажатие кнопки мышью, клавишей или из кода.
     pub fn click(&mut self, id: NodeId) {
+        if self.part_click(id) {
+            return;
+        }
         match self[id].ty {
             T::CheckBox | T::ToggleButton => {
                 let on = !self.flag(id, p::IsChecked);
                 self.set(id, p::IsChecked, on);
             }
             T::RadioButton => self.set(id, p::IsChecked, true),
+            T::DataGridColumnHeader => return self.sort_by_header(id),
+            T::MenuItem => {
+                self.close_menus();
+                if self.flag(id, p::IsCheckable) {
+                    let on = !self.flag(id, p::IsChecked);
+                    self.set(id, p::IsChecked, on);
+                }
+            }
             T::ToggleSwitch => {
                 let on = !self.flag(id, p::IsOn);
                 self.set(id, p::IsOn, on);
                 return;
             }
-            T::HyperlinkButton => {
+            T::HyperlinkButton | T::Hyperlink => {
                 let uri = self.text(id, p::NavigateUri);
                 if !uri.is_empty() {
                     self.queue.push_back(Action::OpenUri(uri.to_string()));
@@ -364,6 +478,12 @@ impl Tree {
     }
 
     fn drag(&mut self, id: NodeId, at: Point) {
+        if let Some(resize) = self.input.resize {
+            return self.resize_drag(resize);
+        }
+        if let Some(split) = self.input.split.clone() {
+            return self.split_drag(&split, at);
+        }
         if let Some((vertical, from, start)) = self.scroll(id).and_then(|s| s.drag) {
             let s = self.scroll(id).expect("проверено выше");
             let (all, view, now, mouse) = if vertical {
@@ -383,7 +503,9 @@ impl Tree {
         }
         match self[id].ty {
             T::Slider => self.slide(id, at),
-            T::TextBox | T::PasswordBox => self.edit_drag(id, at),
+            T::ColorSpectrum => self.pick_color(id, at),
+            T::DataGridColumnHeader => self.reorder_drag(id, at),
+            T::TextBox | T::PasswordBox | T::RichTextBox => self.edit_drag(id, at),
             ty if ty.is(T::ButtonBase) || ty == T::ToggleSwitch => {
                 // Увели мышь с кнопки — она выглядит отпущенной.
                 let over = self.hit(at).is_some_and(|f| self.is_inside(f, id));
@@ -453,7 +575,10 @@ impl Tree {
         // Открытый ComboBox листается сам, страница под ним стоит.
         let areas: Vec<NodeId> = self.ancestors(id).filter(|&n| self.scroll(n).is_some()).collect();
         for area in areas {
-            let only_x = self.scroll(area).is_some_and(|s| !s.bars.1 && s.bars.0);
+            // Лента вкладок прокручивается вбок и без полосы.
+            let only_x = self
+                .scroll(area)
+                .is_some_and(|s| s.extent.1 <= s.viewport.1 + 0.5 && s.extent.0 > s.viewport.0 + 0.5);
             let moved = if sideways || only_x {
                 self.scroll_by(area, distance, 0.0)
             } else {
@@ -471,21 +596,25 @@ impl Tree {
     /// Нажатие мимо открытого списка закрывает его и больше ничего не делает.
     fn dismiss_popups(&mut self, found: Option<NodeId>) -> bool {
         let mut closed = false;
+        let mut inside = false;
         for popup in self.popups.clone().into_iter().rev() {
             if Some(popup) == self.input.tooltip || !self.exists(popup) {
                 continue;
             }
-            if found.is_some_and(|f| self.is_inside(f, popup)) {
+            let owner = self[popup].scope.templated.filter(|&o| self.exists(o));
+            if owner.is_some_and(|o| self[o].ty == T::ContentDialog) {
+                inside = true; // диалог закрывают его кнопки
                 break;
             }
-            let owner = self[popup].scope.templated.filter(|&o| self.exists(o));
-            match owner {
-                Some(combo) if self[combo].ty == T::ComboBox => self.open_combo(combo, false),
-                _ => self.set(popup, p::IsOpen, false),
+            if found.is_some_and(|f| self.is_inside(f, popup)) {
+                inside = true;
+                break;
             }
+            self.close_popup(popup);
             closed = true;
         }
-        closed
+        // Нажатие в самом меню закрывает лишние подменю, но остаётся нажатием.
+        closed && !inside
     }
 
     pub(crate) fn open_combo(&mut self, id: NodeId, open: bool) {
@@ -496,6 +625,7 @@ impl Tree {
             if index >= 0.0 {
                 self.scroll_to_row(id, index as usize);
             }
+            self.dropped(id);
         }
     }
 
@@ -541,12 +671,22 @@ impl Tree {
             T::Slider,
             T::TextBox,
             T::PasswordBox,
+            T::RichTextBox,
             T::ComboBox,
             T::ListBox,
+            T::TabControl,
+            T::NavigationView,
+            T::Calendar,
+            T::DatePicker,
+            T::TimePicker,
+            T::GridSplitter,
+            T::TreeView,
+            T::DataGrid,
         ]
         .iter()
         .any(|&t| ty.is(t));
         focusable
+            && !(ty == T::ComboBox && self.flag(id, p::IsEditable))
             && self.flag(id, p::IsTabStop)
             && self.is_enabled(id)
             && self.ancestors(id).all(|n| self.option(n, p::Visibility) == 0)
@@ -559,6 +699,10 @@ impl Tree {
             return;
         }
         if !self.can_focus(id) {
+            // У поля с кнопками фокус живёт внутри.
+            if let Some(input) = self.part(id, "Input").filter(|&n| n != id) {
+                self.focus(input, keyboard);
+            }
             return;
         }
         self.input.focus = Some(id);
@@ -585,9 +729,10 @@ impl Tree {
         self.set_state(id, p::IsFocused, false);
         self.set_state(id, p::IsKeyboardFocused, false);
         self.flush_on_lost_focus(id);
-        if self[id].ty == T::ComboBox && self.flag(id, p::IsDropDownOpen) {
+        if self.drops_down(id) && self.flag(id, p::IsDropDownOpen) {
             self.open_combo(id, false);
         }
+        self.part_lost(id);
         self.emit(Event::LostFocus, id, Details::default());
     }
 
@@ -597,8 +742,13 @@ impl Tree {
         }
     }
 
-    fn move_focus(&mut self, back: bool) {
-        let Some(root) = self.root else { return };
+    pub(crate) fn move_focus(&mut self, back: bool) {
+        // Из открытого диалога Tab не выходит.
+        let dialog = self.dialog().and_then(|d| {
+            let popup = self.popups.iter().rev().find(|&&q| self[q].scope.templated == Some(d))?;
+            self[*popup].children.first().copied()
+        });
+        let Some(root) = dialog.or(self.root) else { return };
         // Порядок — как в разметке: сначала элемент, затем вложенные в него.
         let mut order = Vec::new();
         let mut stack = vec![root];
@@ -663,8 +813,19 @@ impl Tree {
     pub fn key_action(&mut self, key: Option<Key>, name: &str) {
         let mods = self.input.modifiers;
         let focus = self.input.focus;
+        let modal = self.dialog().is_some();
+        if (!modal || self.has_menu()) && self.menu_key(key, name) || !modal && self.hotkey(key, name) {
+            return;
+        }
+        if focus.is_some_and(|f| self.exists(f) && self.part_key(f, key, name)) || self.dialog_key(key) {
+            return;
+        }
+        if focus.is_some_and(|f| self.exists(f) && self.edit_cell_key(f, key)) {
+            return;
+        }
         if key == Some(Key::Tab) {
-            let inside = focus.is_some_and(|f| self.edit(f).is_some() && self.flag(f, p::AcceptsReturn));
+            let inside = focus
+                .is_some_and(|f| self.edit(f).is_some() && (self[f].ty == T::RichTextBox || self.flag(f, p::AcceptsReturn)));
             if !inside || mods.command {
                 self.move_focus(mods.shift);
             } else if let Some(id) = focus {
@@ -703,6 +864,12 @@ impl Tree {
                 };
                 self.slide_to(id, to);
             }
+            T::Calendar => self.calendar_key(id, key, name),
+            T::DatePicker | T::TimePicker => self.picker_key(id, key, name),
+            T::GridSplitter => self.split_key(id, key),
+            T::DataGrid => self.grid_key(id, key, name),
+            T::TreeView => self.tree_key(id, key, name),
+            T::TabControl => self.tab_key(id, key),
             ty if ty.is(T::Selector) => self.list_key(id, key, name),
             _ => {}
         }
@@ -722,7 +889,30 @@ impl Tree {
         self.click(group[next]);
     }
 
-    fn list_key(&mut self, id: NodeId, key: Option<Key>, name: &str) {
+    /// Соседняя доступная вкладка.
+    fn tab_key(&mut self, id: NodeId, key: Option<Key>) {
+        let count = self.item_count(id) as i64;
+        let now = self.number(id, p::SelectedIndex) as i64;
+        let (mut at, step) = match key {
+            Some(Key::Left | Key::Up) => (now - 1, -1),
+            Some(Key::Right | Key::Down) => (now + 1, 1),
+            Some(Key::Home) => (0, 1),
+            Some(Key::End) => (count - 1, -1),
+            _ => return,
+        };
+        let made = self.presenter_of(id).and_then(|q| self.rows(q)).map(|r| r.made.clone()).unwrap_or_default();
+        while (0..count).contains(&at) {
+            let row = made.iter().find(|r| r.0 as i64 == at).map(|r| r.1);
+            if row.is_none_or(|r| self.is_enabled(r) && self.option(r, p::Visibility) == 0) {
+                self.set(id, p::SelectedIndex, at as f32);
+                self.scroll_to_row(id, at as usize);
+                return;
+            }
+            at += step;
+        }
+    }
+
+    pub(crate) fn list_key(&mut self, id: NodeId, key: Option<Key>, name: &str) {
         let combo = self[id].ty == T::ComboBox;
         let open = combo && self.flag(id, p::IsDropDownOpen);
         if combo {
@@ -736,7 +926,20 @@ impl Tree {
         if count == 0 {
             return;
         }
-        let now = self.number(id, p::SelectedIndex);
+        match key {
+            Some(Key::SelectAll) => return self.select_everything(id),
+            Some(Key::Space) if self.option(id, p::SelectionMode) == 1 => {
+                let row = self[id].anchor;
+                return self.select_click(id, row);
+            }
+            _ => {}
+        }
+        // Когда строк выбрано несколько, стрелки идут от последней пройденной.
+        let now = if self.option(id, p::SelectionMode) == 1 && self.selects_many(id) {
+            self[id].anchor as f32
+        } else {
+            self.number(id, p::SelectedIndex)
+        };
         let page = 8.0;
         let to = match (key, name) {
             (Some(Key::Up), _) => now - 1.0,
@@ -748,7 +951,7 @@ impl Tree {
             _ => return,
         };
         let to = to.clamp(0.0, count as f32 - 1.0);
-        self.set(id, p::SelectedIndex, to);
+        self.step_select(id, to as usize);
         self.scroll_to_row(id, to as usize);
     }
 
@@ -760,6 +963,13 @@ impl Tree {
                 edit.preedit.clear();
             }
             self.edit_input(id, text);
+        } else if let Some(id) = self.input.focus
+            && self.exists(id)
+            && self[id].ty == T::DataGrid
+            && !text.trim().is_empty()
+        {
+            // Печать в таблице сразу открывает правку ячейки.
+            self.begin_edit(id, Some(text.to_owned()));
         }
     }
 
@@ -777,6 +987,7 @@ impl Tree {
     pub fn tick(&mut self, time: f64) -> bool {
         self.time = time;
         let mut running = self.animate();
+        self.menu_tick(time);
         if let Some((id, at)) = self.input.tip_wait
             && time >= at
             && self.input.tooltip.is_none()
@@ -834,7 +1045,8 @@ impl Tree {
             e.active_at + ((passed / 0.53).floor() + 1.0) * 0.53
         });
         let tip = self.input.tip_wait.map(|t| t.1).filter(|t| t.is_finite());
-        [caret, tip, self.input.repeat_at].into_iter().flatten().min_by(f64::total_cmp)
+        let menu = self.input.menu_wait.map(|w| w.1);
+        [caret, tip, menu, self.input.repeat_at].into_iter().flatten().min_by(f64::total_cmp)
     }
 
     /// Дети в порядке рисования.

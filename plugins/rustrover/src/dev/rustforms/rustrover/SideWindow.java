@@ -4,10 +4,12 @@ import com.intellij.openapi.fileEditor.FileEditor;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent;
 import com.intellij.openapi.fileEditor.FileEditorManagerListener;
+import com.intellij.openapi.fileEditor.TextEditorWithPreview;
 import com.intellij.openapi.project.DumbAware;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.wm.ToolWindow;
 import com.intellij.openapi.wm.ToolWindowFactory;
+import com.intellij.openapi.wm.ToolWindowManager;
 import java.awt.BorderLayout;
 import java.util.function.Function;
 import javax.swing.JComponent;
@@ -21,21 +23,33 @@ abstract class SideWindow implements ToolWindowFactory, DumbAware {
     static final String TOOLBOX = "RustForms Toolbox";
     static final String PROPERTIES = "RustForms Properties";
 
-    private final Function<FormEditor, JComponent> part;
+    private final Function<FormEditor, JComponent> form;
+    private final Function<XamlEditor, JComponent> xaml;
 
-    private SideWindow(Function<FormEditor, JComponent> part) {
-        this.part = part;
+    private SideWindow(Function<FormEditor, JComponent> form, Function<XamlEditor, JComponent> xaml) {
+        this.form = form;
+        this.xaml = xaml;
+    }
+
+    /** Открывает оба окна. */
+    static void open(Project project) {
+        for (String id : new String[] {TOOLBOX, PROPERTIES}) {
+            ToolWindow window = ToolWindowManager.getInstance(project).getToolWindow(id);
+            if (window != null) {
+                window.show();
+            }
+        }
     }
 
     public static final class Toolbox extends SideWindow {
         public Toolbox() {
-            super(FormEditor::toolbox);
+            super(FormEditor::toolbox, XamlEditor::toolbox);
         }
     }
 
     public static final class Properties extends SideWindow {
         public Properties() {
-            super(FormEditor::properties);
+            super(FormEditor::properties, XamlEditor::properties);
         }
     }
 
@@ -55,10 +69,15 @@ abstract class SideWindow implements ToolWindowFactory, DumbAware {
     }
 
     private void show(JPanel holder, FileEditor editor) {
-        JComponent component = editor instanceof FormEditor form ? part.apply(form) : null;
+        JComponent component = null;
+        if (editor instanceof FormEditor opened) {
+            component = form.apply(opened);
+        } else if (editor instanceof TextEditorWithPreview split && split.getPreviewEditor() instanceof XamlEditor opened) {
+            component = xaml.apply(opened);
+        }
         holder.removeAll();
         holder.add(component != null ? component
-                : new JLabel("Откройте форму .rfrm", SwingConstants.CENTER));
+                : new JLabel("Откройте форму .rfrm или окно .xaml", SwingConstants.CENTER));
         holder.revalidate();
         holder.repaint();
     }

@@ -11,6 +11,11 @@
         <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,3 H14 V13 H2 Z M5,6 V10 M4,6 H6 M4,10 H6" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Ввод"/></StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,4 H14 M2,8 H14 M2,12 H14" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Списки"/></StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M8,2 A6,6 0 1 1 7.99,2 M8,5 V8 L10.5,9.5" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Движение"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,3 H14 V13 H2 Z M2,6.5 H14 M7,3 V13" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Таблица"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,3 H14 M2,6 H9 M4,9 H12 M4,12 H12" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Меню и дерево"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,3 H14 V14 H2 Z M2,6.5 H14 M5,1.5 V4 M11,1.5 V4" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Дата, число, цвет"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M3,3 H13 M8,3 V13 M6,13 H10" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Текст и сообщения"/></StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12"><Path Data="M2,3 H14 V13 H2 Z M6,3 V13" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" Width="16" Height="16" VerticalAlignment="Center"/><TextBlock Text="Компоновка"/></StackPanel>
       </ListBox>
     </DockPanel>
     <Border Grid.Column="1" Background="{DynamicResource LayerFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1,1,0,0" CornerRadius="8,0,0,0">
@@ -114,6 +119,125 @@
             <Border.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.25"/></Border.Transitions>
             <TextBlock Text="Наведите мышь" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
+        </StackPanel></Border>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Page, Converter=Equals, ConverterParameter=5}" Spacing="16">
+        <TextBlock Text="Таблица" Style="{StaticResource TitleTextBlockStyle}"/>
+        <TextBlock Text="Щелчок по заголовку сортирует, край меняет ширину, сам заголовок можно перетащить. Строки выбираются с Ctrl и Shift, двойной щелчок или F2 открывает правку." TextWrapping="Wrap" Style="{StaticResource HintStyle}"/>
+        <DataGrid x:Name="Goods" ItemsSource="{Binding Goods}" Height="420" SelectionMode="Extended" FrozenColumnCount="1" CellEditEnded="goods_changed">
+          <DataGrid.ContextMenu><ContextMenu><MenuItem Header="Удалить строку" InputGestureText="Delete" Click="delete_good"/></ContextMenu></DataGrid.ContextMenu>
+          <DataGrid.Columns x:DataType="Good">
+            <DataGridTextColumn Header="Товар" Binding="{Binding Name}" Width="*"/>
+            <DataGridTextColumn Header="Штук" Binding="{Binding Count}" Width="90" TextAlignment="Right"/>
+            <DataGridTextColumn Header="Цена" Binding="{Binding Price, StringFormat='{}{0:N2} ₽'}" Width="120" TextAlignment="Right"/>
+            <DataGridCheckBoxColumn Header="Заказан" Binding="{Binding Ordered}"/>
+            <DataGridTemplateColumn Header="Запас" Width="130" SortMemberPath="Count">
+              <DataGridTemplateColumn.CellTemplate><DataTemplate x:DataType="Good"><ProgressBar Value="{Binding Count}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+            </DataGridTemplateColumn>
+          </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Text="{Binding Total, StringFormat='Всего на {0:N2} ₽'}"/>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Page, Converter=Equals, ConverterParameter=6}" Spacing="16">
+        <TextBlock Text="Меню и дерево" Style="{StaticResource TitleTextBlockStyle}"/>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="8">
+          <Menu>
+            <MenuItem Header="Файл">
+              <MenuItem Header="Создать" InputGestureText="Ctrl+N" Click="menu_click"><MenuItem.Icon><Path Data="M3,1 H9 L13,5 V15 H3 Z M9,1 V5 H13" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.2"/></MenuItem.Icon></MenuItem>
+              <MenuItem Header="Открыть…" InputGestureText="Ctrl+O" Click="menu_click"/>
+              <MenuItem Header="Недавние"><MenuItem Header="отчёт.txt" Click="menu_click"/><MenuItem Header="план.txt" Click="menu_click"/></MenuItem>
+              <Separator/>
+              <MenuItem Header="Печать" IsEnabled="False"/>
+            </MenuItem>
+            <MenuItem Header="Вид">
+              <MenuItem Header="Уведомления" IsCheckable="True" IsChecked="{Binding Notify}"/>
+              <MenuItem Header="Обновить" InputGestureText="F5" Click="menu_click"/>
+            </MenuItem>
+          </Menu>
+          <Border Height="70" CornerRadius="8" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
+            <Border.ContextMenu><ContextMenu><MenuItem Header="Копировать" Click="menu_click"/><MenuItem Header="Вставить" Click="menu_click"/></ContextMenu></Border.ContextMenu>
+            <TextBlock Text="Щёлкните здесь правой кнопкой" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock Text="{Binding Chosen, StringFormat='Выбрано: {0}'}" Style="{StaticResource HintStyle}"/>
+        </StackPanel></Border>
+        <TabControl Height="300">
+          <TabItem Header="Дерево из модели">
+            <TreeView x:Name="Tree" ItemsSource="{Binding Folders}" SelectionChanged="folder_chosen">
+              <TreeView.ItemContainerStyle><Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding Open}"/></Style></TreeView.ItemContainerStyle>
+              <TreeView.ItemTemplate><HierarchicalDataTemplate x:DataType="Folder" ItemsSource="{Binding Inner}"><TextBlock Text="{Binding Title}"/></HierarchicalDataTemplate></TreeView.ItemTemplate>
+            </TreeView>
+          </TabItem>
+          <TabItem Header="Дерево из разметки">
+            <TreeView>
+              <TreeViewItem Header="Животные" IsExpanded="True"><TreeViewItem Header="Кошки"/><TreeViewItem Header="Собаки"/></TreeViewItem>
+              <TreeViewItem Header="Растения"><TreeViewItem Header="Деревья"/></TreeViewItem>
+            </TreeView>
+          </TabItem>
+        </TabControl>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Page, Converter=Equals, ConverterParameter=7}" Spacing="16">
+        <TextBlock Text="Дата, число, цвет" Style="{StaticResource TitleTextBlockStyle}"/>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Поля" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <WrapPanel Orientation="Horizontal" Spacing="16">
+            <DatePicker Header="Дата" SelectedDate="{Binding Day}" PlaceholderText="Выберите"/>
+            <TimePicker Header="Время" SelectedTime="{Binding Time}"/>
+            <NumberBox Header="Число" Value="{Binding Volume}" Minimum="0" Maximum="100" Width="140"/>
+            <ComboBox Header="Свой вариант" IsEditable="True" Width="170" Text="{Binding City}" ItemsSource="{Binding Cities}"/>
+            <AutoSuggestBox Header="Поиск" Width="200" PlaceholderText="Начните с «М»" ItemsSource="{Binding Cities}"/>
+          </WrapPanel>
+          <TextBlock Style="{StaticResource HintStyle}">В модели: <Bold><Run Text="{Binding Day}"/></Bold>, <Run Text="{Binding Time}"/>, город <Italic><Run Text="{Binding City}"/></Italic></TextBlock>
+        </StackPanel></Border>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Цвет" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <WrapPanel Orientation="Horizontal" Spacing="24"><ColorPicker Color="{Binding Color}" IsAlphaEnabled="True"/><Border Width="160" Height="160" CornerRadius="12" VerticalAlignment="Top" Background="{Binding Color}"/><Calendar SelectedDate="{Binding Day}"/></WrapPanel>
+        </StackPanel></Border>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Page, Converter=Equals, ConverterParameter=8}" Spacing="16">
+        <TextBlock Text="Текст и сообщения" Style="{StaticResource TitleTextBlockStyle}"/>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Части текста" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <TextBlock TextWrapping="Wrap">В одном блоке бывают <Bold>жирный</Bold>, <Italic>курсив</Italic>, <Underline>черта</Underline>, <Run Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" FontSize="20">крупный цветной</Run> и <Hyperlink NavigateUri="https://github.com/anomal3/RustForms">ссылка</Hyperlink>.</TextBlock>
+        </StackPanel></Border>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Поле с оформлением" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <ToolBar><Button Click="bold_click"><TextBlock Text="Ж" FontWeight="Bold"/></Button><Button Click="italic_click"><TextBlock Text="К" FontStyle="Italic"/></Button><Button Click="underline_click"><TextBlock Text="Ч" TextDecorations="Underline"/></Button><Separator/><Button Content="Крупнее" Click="bigger_click"/><Button Content="Красным" Click="red_click"/></ToolBar>
+          <RichTextBox x:Name="Note" Document="{Binding Note}" Height="110"/>
+        </StackPanel></Border>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Сообщения" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <InfoBar x:Name="Info" IsOpen="True" Severity="Success" Title="Готово" Message="Эту полосу можно закрыть крестиком."/>
+          <InfoBar IsOpen="True" IsClosable="False" Severity="Warning" Message="А эту — нельзя."/>
+          <Button Content="Открыть диалог" Click="ask_click"/>
+          <ContentDialog x:Name="Ask" Title="Сохранить изменения?" Content="Без сохранения они пропадут." PrimaryButtonText="Сохранить" SecondaryButtonText="Не сохранять" CloseButtonText="Отмена" PrimaryButtonClick="saved"/>
+        </StackPanel></Border>
+      </StackPanel>
+      <StackPanel Visibility="{Binding Page, Converter=Equals, ConverterParameter=9}" Spacing="16">
+        <TextBlock Text="Компоновка" Style="{StaticResource TitleTextBlockStyle}"/>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Граница и боковая панель" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <Border Height="200" CornerRadius="8" ClipToBounds="True"><Grid ColumnDefinitions="2*,Auto,3*">
+            <GroupBox Header="Слева" Margin="4"><ListBox SelectionMode="Extended"><x:String>Выбирайте</x:String><x:String>несколько строк</x:String><x:String>с Ctrl и Shift</x:String></ListBox></GroupBox>
+            <GridSplitter Grid.Column="1"/>
+            <SplitView x:Name="Side" Grid.Column="2" DisplayMode="CompactOverlay" OpenPaneLength="150" IsPaneOpen="False" Margin="4">
+              <SplitView.Pane><StackPanel><Button Content="☰" Style="{StaticResource SubtleButtonStyle}" Click="pane_click"/><TextBlock Text="Выдвижная панель" Margin="12,8" TextWrapping="Wrap"/></StackPanel></SplitView.Pane>
+              <TextBlock Text="Потяните границу слева" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </SplitView>
+          </Grid></Border>
+        </StackPanel></Border>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Раскрывается и растягивается" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <Expander Header="Подробности"><TextBlock Text="Содержимое видно, только пока раздел раскрыт." TextWrapping="Wrap"/></Expander>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12"><UniformGrid Columns="4" Height="90"><Border Margin="2" Background="#0078D4"/><Border Margin="2" Background="#D13438"/><Border Margin="2" Background="#107C10"/><Border Margin="2" Background="#FFB900"/><Border Margin="2" Background="#8764B8"/></UniformGrid><Viewbox Grid.Column="1" Height="90"><Button Content="Viewbox"/></Viewbox></Grid>
+        </StackPanel></Border>
+        <Border Style="{StaticResource SectionStyle}"><StackPanel Spacing="12">
+          <TextBlock Text="Боковое меню" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+          <NavigationView SelectedIndex="0" PaneTitle="Почта" OpenPaneLength="190" Height="210" PaneDisplayMode="Left">
+            <NavigationView.MenuItems>
+              <NavigationViewItem Content="Входящие"><NavigationViewItem.Icon><Path Data="M0,0 H14 V10 H0 Z M0,0 L7,6 L14,0" Stroke="{DynamicResource TextFillColorPrimaryBrush}"/></NavigationViewItem.Icon><NavigationViewItem.Page><TextBlock Text="Писем нет" Margin="16"/></NavigationViewItem.Page></NavigationViewItem>
+              <NavigationViewItem Content="Избранное"><NavigationViewItem.Icon><Path Data="M7,0 L9,5 L14,5 L10,8 L12,13 L7,10 L2,13 L4,8 L0,5 L5,5 Z" Stroke="{DynamicResource TextFillColorPrimaryBrush}"/></NavigationViewItem.Icon><NavigationViewItem.Page><TextBlock Text="Здесь будет важное" Margin="16"/></NavigationViewItem.Page></NavigationViewItem>
+            </NavigationView.MenuItems>
+          </NavigationView>
         </StackPanel></Border>
       </StackPanel>
      </Grid></ScrollViewer>

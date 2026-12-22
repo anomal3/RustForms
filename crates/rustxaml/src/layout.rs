@@ -147,6 +147,11 @@ impl Tree {
             self.measure(root, self.size);
             self.arrange(root, Rect::new(0.0, 0.0, self.size.0, self.size.1));
             for popup in self.popups.clone() {
+                // Элемент, у которого открыто меню или подсказка, мог исчезнуть.
+                if self.node(popup).and_then(|n| n.parent).is_some_and(|q| !self.exists(q)) {
+                    self.destroy(popup);
+                    continue;
+                }
                 self.place_popup(popup);
             }
             if !self.layout_dirty {
@@ -308,6 +313,23 @@ impl Tree {
             }
             T::ScrollViewer => self.measure_scroll(id, given),
             T::ItemsPresenter => self.measure_rows(id, given),
+            T::DataGridColumnHeadersPresenter => self.measure_headers(id, given),
+            T::DataGridCellsPresenter => self.measure_cells(id, given),
+            T::UniformGrid => {
+                let (rows, columns) = self.uniform(id);
+                let cell = (given.0 / columns as f32, given.1 / rows as f32);
+                let mut size = (0.0f32, 0.0f32);
+                for child in children {
+                    let s = self.measure(child, cell);
+                    size = (size.0.max(s.0), size.1.max(s.1));
+                }
+                (size.0 * columns as f32, size.1 * rows as f32)
+            }
+            T::Viewbox => {
+                let Some(&child) = children.first() else { return (0.0, 0.0) };
+                let natural = self.measure(child, (INF, INF));
+                self.stretched(id, natural, given)
+            }
             T::Popup | T::Rectangle | T::Ellipse => (0.0, 0.0),
             _ => {
                 let mut size = (0.0f32, 0.0f32);
@@ -366,17 +388,21 @@ impl Tree {
 
     fn measure_text(&mut self, id: NodeId, width: f32) -> Size {
         let style = self.text_style(id);
-        let text = self.text(id, p::Text);
+        let (text, spans, pieces) = if self[id].children.is_empty() {
+            (self.text(id, p::Text), Vec::new(), Vec::new())
+        } else {
+            self.inline_spans(id)
+        };
         let limit = (width.is_finite() && (style.wrap || style.ellipsis)).then_some(width);
-        let wanted = (text, style, limit);
-        if let State::Text { layout: Some(layout), key: Some(key) } = &self[id].state
+        let wanted = (text, style, limit, spans);
+        if let State::Text { layout: Some(layout), key: Some(key), .. } = &self[id].state
             && *key == wanted
         {
             return (layout.width, layout.height);
         }
-        let layout = self.engine.borrow_mut().layout(&wanted.0, &wanted.1, limit);
+        let layout = self.engine.borrow_mut().layout_spans(&wanted.0, &wanted.1, &wanted.3, limit);
         let size = (layout.width, layout.height);
-        self[id].state = State::Text { layout: Some(Rc::new(layout)), key: Some(wanted) };
+        self[id].state = State::Text { layout: Some(Rc::new(layout)), key: Some(wanted), pieces };
         size
     }
 
@@ -469,6 +495,27 @@ impl Tree {
         }
     }
 
+    /// Место внутри рамки и отступа, в координатах окна.
+    pub(crate) fn content_rect(&self, id: NodeId) -> [f32; 4] {
+        let (r, i) = (self.window_rect(id), self.insets(id));
+        [r.x + i[0], r.y + i[1], (r.width - i[0] - i[2]).max(0.0), (r.height - i[1] - i[3]).max(0.0)]
+    }
+
+    /// Начало и длина строк и столбцов таблицы в координатах окна.
+    pub(crate) fn grid_lines(&mut self, id: NodeId) -> (Vec<[f32; 2]>, Vec<[f32; 2]>) {
+        let c = self.content_rect(id);
+        let (rows, columns) = self.solve_grid(id, (c[2], c[3]));
+        let lines = |axis: &Axis, from: f32| {
+            (0..axis.sizes.len()).map(|i| [from + axis.offset(i), axis.sizes[i]]).collect()
+        };
+        (lines(&rows, c[1]), lines(&columns, c[0]))
+    }
+
+    /// Есть ли здесь или глубже элемент из разметки этого файла.
+    pub(crate) fn has_origin_inside(&self, id: NodeId, file: usize) -> bool {
+        self.subtree(id).into_iter().any(|n| self.node(n).is_some_and(|n| n.origin.is_some_and(|o| o.0 == file)))
+    }
+
     fn measure_grid(&mut self, id: NodeId, given: Size) -> Size {
         let (rows, columns) = self.solve_grid(id, given);
         // Доли `*` сами места не просят: таблица растянется, если её попросят.
@@ -497,6 +544,21 @@ impl Tree {
             if given.0.is_finite() { need(&columns, true, self) } else { columns.total() },
             if given.1.is_finite() { need(&rows, false, self) } else { rows.total() },
         )
+    }
+
+    /// Число строк и столбцов в таблице одинаковых ячеек.
+    fn uniform(&self, id: NodeId) -> (usize, usize) {
+        let count = self[id].children.iter().filter(|&&n| self.option(n, p::Visibility) != 1).count().max(1);
+        let (rows, columns) = (self.number(id, p::UniformRows) as usize, self.number(id, p::UniformColumns) as usize);
+        match (rows, columns) {
+            (0, 0) => {
+                let side = (count as f32).sqrt().ceil() as usize;
+                (count.div_ceil(side), side)
+            }
+            (0, c) => (count.div_ceil(c), c),
+            (r, 0) => (r, count.div_ceil(r)),
+            both => both,
+        }
     }
 
     /// Строки `WrapPanel`: номера детей, длина и толщина каждой.
@@ -556,6 +618,11 @@ impl Tree {
 
     /// Прокручиваемая область вокруг списка и её видимая часть.
     fn viewport_of(&self, id: NodeId) -> Option<(f32, f32)> {
+        // Ветки дерева вложены друг в друга, а меню короткое: у них создаются все строки.
+        let owner = self[id].scope.templated.filter(|&o| self.exists(o))?;
+        if matches!(self[owner].ty, T::TreeView | T::TreeViewItem | T::Menu | T::ContextMenu | T::MenuItem) {
+            return None;
+        }
         let scroll = self.ancestors(id).skip(1).find_map(|n| self.scroll(n).map(|_| n))?;
         let s = self.scroll(scroll)?;
         (s.viewport.1.is_finite() && self.option(scroll, p::VerticalScrollBarVisibility) != 3)
@@ -566,7 +633,7 @@ impl Tree {
         let Some(owner) = self[id].scope.templated.filter(|&o| self.exists(o)) else {
             return (0.0, 0.0);
         };
-        let count = self.item_count(owner);
+        let count = self.view_count(owner);
         if let Value::Template(template) = self.get(owner, p::ItemsPanel) {
             return self.measure_panel_rows(id, owner, count, &template, given);
         }
@@ -607,13 +674,7 @@ impl Tree {
             if index < count && ((first..last).contains(&index) || focused) {
                 made.push((index, row));
             } else {
-                self[id].children.retain(|n| *n != row);
-                let kept = matches!(&self[owner].state, State::Items(i) if i.contains(&row));
-                if kept {
-                    self[row].parent = Some(owner);
-                } else {
-                    self.destroy(row);
-                }
+                self.remove_row(id, row);
             }
         }
         for index in first..last {
@@ -673,6 +734,14 @@ impl Tree {
     /// Прокручивает так, чтобы строку было видно.
     pub fn scroll_to_row(&mut self, owner: NodeId, index: usize) {
         let Some(presenter) = self.presenter_of(owner) else { return };
+        let index = self.view_index(owner, index);
+        if self.rows(presenter).is_some_and(|r| r.panel.is_some()) {
+            let row = self.rows(presenter).and_then(|r| r.made.iter().find(|r| r.0 == index).map(|r| r.1));
+            if let Some(row) = row {
+                self.reveal(row);
+            }
+            return;
+        }
         let Some(rows) = self.rows(presenter) else { return };
         let known: Vec<f32> = rows.heights.iter().copied().filter(|h| !h.is_nan()).collect();
         let guess = if known.is_empty() { ROW_GUESS } else { known.iter().sum::<f32>() / known.len() as f32 };
@@ -747,6 +816,9 @@ impl Tree {
             && self[id].handlers.iter().any(|h| h.0 == Event::SizeChanged)
         {
             self.emit(Event::SizeChanged, id, Details::default());
+        }
+        if old.width != rect.width {
+            self.resized(id, old.width, rect.width);
         }
         let i = self.insets(id);
         let content = Rect::new(
@@ -912,6 +984,23 @@ impl Tree {
                     self.arrange(row, Rect::new(c.x, c.y + tops[index], c.width, height));
                 }
             }
+            T::UniformGrid => {
+                let (rows, columns) = self.uniform(id);
+                let (w, h) = (c.width / columns as f32, c.height / rows as f32);
+                let shown = children.into_iter().filter(|&n| self.option(n, p::Visibility) != 1).collect::<Vec<_>>();
+                for (i, child) in shown.into_iter().enumerate() {
+                    let (row, column) = ((i / columns) as f32, (i % columns) as f32);
+                    self.arrange(child, Rect::new(c.x + column * w, c.y + row * h, w, h));
+                }
+            }
+            T::Viewbox => {
+                if let Some(&child) = children.first() {
+                    let size = self.measure(child, (INF, INF));
+                    self.arrange(child, Rect::new(0.0, 0.0, size.0, size.1));
+                }
+            }
+            T::DataGridColumnHeadersPresenter => self.arrange_headers(id, c),
+            T::DataGridCellsPresenter => self.arrange_cells(id, c),
             T::Popup => {}
             _ => {
                 let presenter = self[id].ty == T::ContentPresenter;
@@ -996,8 +1085,14 @@ impl Tree {
             None => Rect::default(),
         };
         let desired = self.measure(child, self.size);
+        if self.option(id, p::Placement) == 6 {
+            return self.arrange(child, Rect::new(0.0, 0.0, self.size.0, self.size.1));
+        }
         // Выпадающий список не уже своего поля.
-        let combo = self[id].scope.templated.is_some_and(|o| self.exists(o) && self[o].ty == T::ComboBox);
+        let combo = self[id]
+            .scope
+            .templated
+            .is_some_and(|o| self.exists(o) && matches!(self[o].ty, T::ComboBox | T::AutoSuggestBox));
         let width = if combo { desired.0.max(anchor.width) } else { desired.0 };
         let height = desired.1;
         let (left, bottom) = (anchor.x, anchor.y + anchor.height);
@@ -1007,8 +1102,13 @@ impl Tree {
             1 => (left, anchor.y - height),
             2 => (anchor.x - width, anchor.y),
             3 => (anchor.x + anchor.width, anchor.y),
+            5 => (self.input.menu_at.x, self.input.menu_at.y),
             _ => (self.input.mouse.x, self.input.mouse.y + 20.0),
         };
+        // Подменю у правого края открывается влево.
+        if placement == 3 && x + width > self.size.0 && anchor.x - width >= 0.0 {
+            x = anchor.x - width;
+        }
         // Не помещается снизу — открывается сверху, и наоборот.
         if placement == 0 && y + height > self.size.1 && anchor.y - height >= 0.0 {
             y = anchor.y - height;

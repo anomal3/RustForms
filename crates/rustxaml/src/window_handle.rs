@@ -226,6 +226,13 @@ pub(crate) fn set_proxy(proxy: EventLoopProxy<()>) {
     let _ = PROXY.set(proxy);
 }
 
+/// Будит цикл окон: есть что обработать.
+pub(crate) fn wake() {
+    if let Some(proxy) = PROXY.get() {
+        let _ = proxy.send_event(());
+    }
+}
+
 fn posted() -> std::sync::MutexGuard<'static, Vec<(usize, Posted)>> {
     POSTED.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -249,9 +256,7 @@ impl Dispatcher {
             }
         });
         posted().push((self.key, action));
-        if let Some(proxy) = PROXY.get() {
-            let _ = proxy.send_event(());
-        }
+        wake();
     }
 }
 

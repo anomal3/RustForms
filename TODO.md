@@ -46,9 +46,18 @@
 - [x] Тема WinUI 3 (светлая, тёмная, акцентный цвет, Mica), 20 с лишним контролов.
 - [x] Отрисовка видеокартой и процессором, ввод через IME.
 - [x] Живой просмотр, подсказки и ошибки в RustRover.
-- [ ] Дизайнер мышью: Toolbox, Properties, перетаскивание в `Grid`.
-- [ ] `TabControl`, `Menu`, `ContextMenu`, `DataGrid`, `TreeView`, `NavigationView`, `Expander`, выбор даты.
-- [ ] `Storyboard`, форматированный текст (`Run`, `Bold`), группировка и сортировка списков.
+- [x] Дизайнер мышью: Toolbox, Properties, перетаскивание и размеры в `Grid`, `StackPanel`, `Canvas`.
+- [x] `TabControl`, `Menu`, `ContextMenu`, `DataGrid`, `TreeView`.
+- [x] Дизайнер: выделение нескольких элементов, строки и столбцы `Grid` мышью, свои контролы в Toolbox.
+- [x] `DataGrid`: перестановка и закрепление столбцов, выбор нескольких строк.
+- [ ] `DataGrid`: `CellEditingTemplate`, группировка, столбец со списком.
+- [ ] Создание только видимых веток в большом дереве; `Alt` и буквы доступа в меню.
+- [x] `NavigationView`, `SplitView`, `Expander`, `GroupBox`, `GridSplitter`, `InfoBar`, `ContentDialog`, `ToolBar`, `StatusBar`.
+- [x] Дата, время, цвет, число, подсказки при вводе, свой вариант в `ComboBox`.
+- [x] Части текста и `RichTextBox`; `WebView` и `MediaElement` (Windows, macOS).
+- [ ] `RichTextBox`: списки, выравнивание абзацев, вставка с оформлением. `WebView` на Linux.
+- [ ] Названия месяцев и дней на языке системы: сейчас только русский.
+- [ ] `Storyboard`, группировка и сортировка списков.
 - [ ] Прозрачность группы целиком, размытие (`Acrylic`).
 - [ ] Доступность для экранных дикторов.
 - [ ] Просмотр `.xaml` в Visual Studio.

@@ -5,29 +5,38 @@ extern crate self as rustxaml;
 
 mod app;
 mod binding;
+mod composite;
 mod controls;
 pub mod data;
+mod date;
 mod edit;
 mod element;
 mod events;
+mod grid;
 mod host;
 mod input;
 mod layout;
+mod menu;
 mod paint;
+mod rich;
 pub mod preview;
 mod theme;
 mod tree;
+mod treeview;
 mod value;
+mod web;
 mod window;
 mod window_handle;
 
 pub use app::App;
 pub use data::{Bindable, Data, Described, FromData, Seg};
+pub use date::Date;
 pub use element::{
-    Button, ContentControl, Element, FrameworkElement, Image, PasswordBox, RangeBase, ScrollViewer,
-    Selector, TextBlock, TextBox, ToggleButton, ToggleSwitch,
+    Button, ContentControl, ContentDialog, DataGrid, DatePicker, Element, FrameworkElement, Image, MediaElement, MenuItem, PasswordBox, RangeBase, RichTextBox, ScrollViewer,
+    Selector, TextBlock, TextBox, ToggleButton, ToggleSwitch, TreeView, WebView,
 };
 pub use events::RoutedArgs;
+pub use rich::TextFormat;
 #[doc(hidden)]
 pub use host::open;
 pub use host::{Component, Host, Names, Source, XamlWindow};
@@ -51,7 +60,7 @@ pub use window_handle::{Dispatcher, Theme, TimerId, Window};
 /// Всё, что обычно нужно окну.
 pub mod prelude {
     pub use crate::{
-        App, Bindable, Color, Data, Element, Key, Modifiers, Point, Rect, RoutedArgs, Theme,
+        App, Bindable, Color, Data, Date, Element, Key, Modifiers, Point, Rect, RoutedArgs, Theme,
         ViewModel, Window, commands, resources, xaml,
     };
 }

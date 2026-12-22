@@ -4,12 +4,18 @@ use std::{ops::Range, rc::Rc};
 
 use rustforms_platform::input::{Key, Modifiers};
 use rustxaml_markup::schema::{T, p};
-use rustxaml_render::{Point, Rect, TextLayout, TextStyle};
+use rustxaml_render::{Point, Rect, TextLayout, TextSpan, TextStyle};
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::tree::{NodeId, Tree};
+use crate::{
+    rich::{Runs, TextFormat, format_before, splice},
+    tree::{NodeId, Tree},
+};
 
 const UNDO_LIMIT: usize = 200;
+
+/// Показанный текст, для чего он разложен и сама раскладка.
+type Shown = (String, TextStyle, Vec<TextSpan>, Option<f32>, Rc<TextLayout>);
 
 #[derive(Debug, Default)]
 pub(crate) struct Edit {
@@ -25,9 +31,13 @@ pub(crate) struct Edit {
     pub active_at: f64,
     /// Видимое место в `TextPresenter`.
     pub view: (f32, f32),
-    layout: Option<(String, TextStyle, Option<f32>, Rc<TextLayout>)>,
-    undo: Vec<(Rc<str>, usize)>,
-    redo: Vec<(Rc<str>, usize)>,
+    /// Оформление кусков текста в `RichTextBox`.
+    pub runs: Runs,
+    /// Оформление, выбранное без выделения: его получит следующий набранный знак.
+    pub pending: Option<TextFormat>,
+    layout: Option<Shown>,
+    undo: Vec<(Rc<str>, usize, Runs)>,
+    redo: Vec<(Rc<str>, usize, Runs)>,
     /// Печатают подряд: это одна отмена.
     typing: bool,
     /// Текст меняет сам пользователь, а не программа.
@@ -35,6 +45,24 @@ pub(crate) struct Edit {
 }
 
 impl Edit {
+    pub fn is_editing(&self) -> bool {
+        self.editing
+    }
+
+    pub fn set_editing(&mut self, on: bool) {
+        self.editing = on;
+    }
+
+    /// Запоминает нынешнее состояние для отмены.
+    pub fn remember(&mut self, text: Rc<str>) {
+        self.undo.push((text, self.cursor, self.runs.clone()));
+        if self.undo.len() > UNDO_LIMIT {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+        self.typing = false;
+    }
+
     pub fn selection(&self) -> Range<usize> {
         self.cursor.min(self.anchor)..self.cursor.max(self.anchor)
     }
@@ -75,7 +103,7 @@ impl Tree {
     }
 
     fn is_multiline(&self, id: NodeId) -> bool {
-        self[id].ty == T::TextBox && self.flag(id, p::AcceptsReturn)
+        self[id].ty == T::RichTextBox || (self[id].ty == T::TextBox && self.flag(id, p::AcceptsReturn))
     }
 
     /// Текст поля сменился: правит курсор и признак `HasText`.
@@ -133,20 +161,23 @@ impl Tree {
 
     fn editor_layout(&mut self, presenter: NodeId, owner: NodeId, width: f32) -> Rc<TextLayout> {
         let mut style = self.text_style(presenter);
-        style.wrap = self[owner].ty == T::TextBox && self.option(owner, p::TextWrapping) == 1;
+        let rich = self[owner].ty == T::RichTextBox;
+        style.wrap = rich || (self[owner].ty == T::TextBox && self.option(owner, p::TextWrapping) == 1);
         style.ellipsis = false;
         let limit = (style.wrap && width.is_finite()).then_some(width);
         let shown = self.shown(owner);
-        if let Some((text, s, w, layout)) = &self.edit(owner).expect("поле ввода").layout
+        let spans = self.rich_spans(owner, &style);
+        if let Some((text, s, own, w, layout)) = &self.edit(owner).expect("поле ввода").layout
             && *text == shown
             && *s == style
+            && *own == spans
             && *w == limit
         {
             return layout.clone();
         }
-        let layout = Rc::new(self.engine.borrow_mut().layout(&shown, &style, limit));
+        let layout = Rc::new(self.engine.borrow_mut().layout_spans(&shown, &style, &spans, limit));
         let edit = self.edit_mut(owner).expect("поле ввода");
-        edit.layout = Some((shown, style, limit, layout.clone()));
+        edit.layout = Some((shown, style, spans, limit, layout.clone()));
         layout
     }
 
@@ -182,7 +213,7 @@ impl Tree {
 
     /// Готовая раскладка поля — для рисования и мыши.
     pub(crate) fn editor_text(&self, owner: NodeId) -> Option<(Rc<TextLayout>, String)> {
-        let (text, _, _, layout) = self.edit(owner)?.layout.as_ref()?;
+        let (text, _, _, _, layout) = self.edit(owner)?.layout.as_ref()?;
         Some((layout.clone(), text.clone()))
     }
 
@@ -252,6 +283,7 @@ impl Tree {
                 edit.anchor = to;
             }
             edit.typing = false;
+            edit.pending = None;
             edit.active_at = time;
         }
         self.layout_dirty = true;
@@ -304,12 +336,14 @@ impl Tree {
         let time = self.time;
         let edit = self.edit_mut(id).expect("поле ввода");
         if !(typing && edit.typing) {
-            edit.undo.push((old, edit.cursor));
-            if edit.undo.len() > UNDO_LIMIT {
-                edit.undo.remove(0);
-            }
+            edit.remember(old);
         }
         edit.redo.clear();
+        let format = edit.pending.take().unwrap_or_else(|| {
+            // Замена выделенного наследует его вид, а набор — вид знака слева.
+            format_before(&edit.runs, if range.is_empty() { range.start } else { range.start + 1 })
+        });
+        splice(&mut edit.runs, range.clone(), with.len(), format);
         edit.typing = typing;
         edit.cursor = range.start + with.len();
         edit.anchor = edit.cursor;
@@ -320,6 +354,14 @@ impl Tree {
     fn store(&mut self, id: NodeId, text: String) {
         self.edit_mut(id).expect("поле ввода").editing = true;
         self.set(id, self.edit_prop(id), text);
+        self.document_changed(id);
+        self.edit_mut(id).expect("поле ввода").editing = false;
+    }
+
+    /// Меняет текст, не трогая уже подготовленное оформление.
+    pub(crate) fn store_plain(&mut self, id: NodeId, text: String) {
+        self.edit_mut(id).expect("поле ввода").editing = true;
+        self.set(id, p::Text, text);
         self.edit_mut(id).expect("поле ввода").editing = false;
     }
 
@@ -327,8 +369,8 @@ impl Tree {
         let now = self.edited_text(id);
         let edit = self.edit_mut(id).expect("поле ввода");
         let from = if back { &mut edit.undo } else { &mut edit.redo };
-        let Some((text, cursor)) = from.pop() else { return };
-        let here = (now, edit.cursor);
+        let Some((text, cursor, runs)) = from.pop() else { return };
+        let here = (now, edit.cursor, std::mem::replace(&mut edit.runs, runs));
         if back { edit.redo.push(here) } else { edit.undo.push(here) }
         edit.cursor = cursor.min(text.len());
         edit.anchor = edit.cursor;
@@ -454,7 +496,7 @@ impl Tree {
         match name {
             "Z" => self.history(id, !mods.shift),
             "Y" => self.history(id, false),
-            _ => return false,
+            _ => return self.format_shortcut(id, name),
         }
         true
     }

@@ -92,13 +92,17 @@ impl TodoModel {
 
 ## Что поддерживается
 
-**Панели:** `Grid` (`Auto`, `*`, `2*`, пиксели, промежутки), `StackPanel`, `DockPanel`,
-`WrapPanel`, `Canvas`, `Border`, `ScrollViewer`.
+**Панели:** `Grid` (`Auto`, `*`, `2*`, пиксели, промежутки), `GridSplitter`, `StackPanel`,
+`DockPanel`, `WrapPanel`, `UniformGrid`, `Canvas`, `Border`, `Viewbox`, `ScrollViewer`, `SplitView`,
+`GroupBox`, `Expander`.
 
 **Контролы:** `TextBlock`, `Button`, `RepeatButton`, `ToggleButton`, `HyperlinkButton`,
 `TextBox`, `PasswordBox`, `CheckBox`, `RadioButton`, `ToggleSwitch`, `Slider`, `ProgressBar`,
 `ProgressRing`, `ComboBox`, `ListBox`, `ItemsControl`, `Image` (PNG и JPEG), `ToolTip`, `Popup`,
-`Rectangle`, `Ellipse`, `Path`. Длинные списки создают только видимые строки.
+`Rectangle`, `Ellipse`, `Path`, `TabControl`, `Menu`, `ContextMenu`, `TreeView`, `DataGrid`,
+`NumberBox`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `AutoSuggestBox`, `RichTextBox`,
+`NavigationView`, `ToolBar`, `StatusBar`, `InfoBar`, `ContentDialog`, `WebView`, `MediaElement`.
+Длинные списки и таблицы создают только видимые строки.
 
 **Оформление:** `Style` с `BasedOn`, неявные стили, `ControlTemplate`, `DataTemplate`, `Trigger`,
 `MultiTrigger`, `DataTrigger`, `ResourceDictionary` с `MergedDictionaries` и
@@ -118,13 +122,117 @@ impl TodoModel {
 
 Общие стили программы: `App::new().resources(resources!("app.xaml")).run(MainWindow::load())`.
 
+## Вкладки, меню, дерево, таблица
+
+```xml
+<TabControl><TabItem Header="Общие"><Grid/></TabItem></TabControl>
+
+<Menu>
+  <MenuItem Header="Файл">
+    <MenuItem Header="Сохранить" InputGestureText="Ctrl+S" Command="{Binding Save}"/>
+    <Separator/>
+    <MenuItem Header="Перенос строк" IsCheckable="True" IsChecked="{Binding Wrap}"/>
+  </MenuItem>
+</Menu>
+
+<Button.ContextMenu><ContextMenu><MenuItem Header="Копировать" Click="copy"/></ContextMenu></Button.ContextMenu>
+```
+
+`InputGestureText` не только показывает сочетание, но и включает его: `Ctrl`, `Shift`, буквы,
+`F1`–`F12`, `Delete`; `Alt` не поддерживается. В меню правой кнопки оно действует, пока фокус на
+элементе этого меню. `F10` открывает строку меню.
+
+Дерево — вложенные `TreeViewItem` или модель:
+
+```xml
+<TreeView x:Name="Tree" ItemsSource="{Binding Folders}">
+  <TreeView.ItemContainerStyle>
+    <Style TargetType="TreeViewItem"><Setter Property="IsExpanded" Value="{Binding Open}"/></Style>
+  </TreeView.ItemContainerStyle>
+  <TreeView.ItemTemplate>
+    <HierarchicalDataTemplate ItemsSource="{Binding Inner}"><TextBlock Text="{Binding Title}"/></HierarchicalDataTemplate>
+  </TreeView.ItemTemplate>
+</TreeView>
+```
+
+`self.tree.selected_path()` отдаёт номера по уровням: `[2, 0]` — первая ветка внутри третьей.
+Ветки создаются при раскрытии, а раскрытые — все сразу.
+
+Таблица:
+
+```xml
+<DataGrid x:Name="Goods" ItemsSource="{Binding Goods}">
+  <DataGrid.Columns x:DataType="Good">
+    <DataGridTextColumn Header="Товар" Binding="{Binding Name}" Width="*"/>
+    <DataGridCheckBoxColumn Header="Заказан" Binding="{Binding Ordered}"/>
+    <DataGridTemplateColumn Header="Запас" Width="130" SortMemberPath="Count">
+      <DataGridTemplateColumn.CellTemplate><DataTemplate><ProgressBar Value="{Binding Count}"/></DataTemplate></DataGridTemplateColumn.CellTemplate>
+    </DataGridTemplateColumn>
+  </DataGrid.Columns>
+</DataGrid>
+```
+
+- Щелчок по заголовку сортирует. Порядок в модели не меняется, а `selected_index()` и `e.index()` —
+  всегда номера в модели: `self.vm.goods[index]`.
+- Край заголовка меняет ширину, двойной щелчок по нему подбирает её под содержимое.
+- Правка: двойной щелчок, `F2` или просто печать. `Enter` записывает и идёт ниже, `Tab` — вправо,
+  `Esc` отменяет. Неподходящее (буквы вместо числа) не записывается. После записи — `CellEditEnded`.
+- `IsReadOnly` запрещает правку таблицы или столбца. Столбцы нужно перечислить: сами они не создаются.
+
+## Дата, текст, диалоги
+
+**Дата.** `SelectedDate` привязывается к полю `Date`, `Option<Date>` или `String` (`2026-12-31`):
+
+```rust
+#[derive(Default, ViewModel)]
+pub struct Trip { start: Option<Date>, days: u32 }   // <DatePicker SelectedDate="{Binding Start}"/>
+```
+
+`Date` умеет `today()`, `add_days`, `add_months`, `days_since`, `weekday`. Время в `TimePicker` — строка
+`09:30`, цвет в `ColorPicker` — строка `#0078D4`.
+
+**Части текста** — внутри `TextBlock`:
+
+```xml
+<TextBlock>Привет, <Bold><Run Text="{Binding Name}"/></Bold>! <Hyperlink Click="more">Подробнее</Hyperlink></TextBlock>
+```
+
+**`RichTextBox`** хранит оформление прямо в строке модели: `<b>`, `<i>`, `<u>`, `<s>`,
+`<font size=20 color=#C00000>`. Работают Ctrl+B, Ctrl+I, Ctrl+U; из кода — `toggle_bold()`,
+`format(|f| f.size = Some(24.0))`. Списков, таблиц и картинок внутри текста нет, вставка — без
+оформления.
+
+**Диалог внутри окна.** `self.ask.show()`; кнопка закрывает его сама, а `e.cancel()` в обработчике
+оставляет открытым:
+
+```xml
+<ContentDialog x:Name="Ask" Title="Удалить?" PrimaryButtonText="Да" CloseButtonText="Нет" PrimaryButtonClick="delete"/>
+```
+
+**Боковое меню:** `NavigationViewItem.Page` — страница пункта; пункт без неё показывает общее
+содержимое `NavigationView`. В узком окне меню сворачивается само (`PaneDisplayMode="Auto"`).
+
+**Несколько строк:** `SelectionMode="Extended"` у `ListBox` и `DataGrid`, номера — `selected_indices()`.
+Столбцы таблицы переставляются мышью, `FrozenColumnCount` держит первые на месте.
+
+**Веб-страница и видео** — `WebView` и `MediaElement`, отдельной возможностью:
+
+```toml
+rustxaml = { …, features = ["web"] }
+```
+
+Рисует их движок системы: WebView2 в Windows, WKWebView в macOS. В Linux на их месте только рамка с
+адресом. Они лежат поверх всего в окне, поэтому под раскрытым меню прячутся. Страница пишет программе
+через `window.ipc.postMessage("текст")` → `WebMessageReceived`, программа странице — `eval("…")`.
+Пример: `cargo run -p xaml-web -- видео.mp4`.
+
 ## Чем отличается от WPF
 
 - Это подмножество: готовый файл WPF без правок может не открыться. Неизвестное — всегда ошибка.
 - `x:Name` внутри шаблона не становится полем структуры.
 - Триггеры шаблона важнее значений из `Style`, как в WinUI: свой `Background` у кнопки при
   наведении сменится цветом темы, если не задать свой `Template`.
-- `Storyboard`, `Run`, `RichTextBox`, `DataGrid`, `TreeView`, `Menu`, `TabControl` пока нет.
+- `Storyboard` пока нет.
 - Полупрозрачная группа: `Opacity` умножается на каждый элемент внутри, а не на готовую картинку.
 
 ## Свой контрол
@@ -164,6 +272,30 @@ pub struct Card {}
 находит тег, двойной щелчок создаёт обработчик. Данные для просмотра — в файле
 `main_window.design.json`. Запущенная отладочная программа сама подхватывает сохранённый
 `.xaml`, данные модели при этом остаются.
+
+### Дизайнер мышью
+
+Окна **RustForms Toolbox** и **RustForms Properties** работают и для `.xaml`:
+
+- Элемент из Toolbox перетаскивают на окно, либо щёлкают по нему и затем по месту, либо щёлкают
+  дважды — он встанет внутрь выбранного.
+- Выбранный элемент двигают мышью или за синюю ручку над ним (удобно для панелей), за квадратики
+  меняют размер. В `Grid` меняются `Margin` и ячейка, в `Canvas` — координаты, в `StackPanel` и
+  `WrapPanel` — порядок. Элемент можно унести в другую панель.
+- Края прилипают к соседям; `Alt` это отключает. Стрелки двигают на точку, с `Shift` — на десять,
+  `Delete` удаляет, `Ctrl+D` копирует, `Esc` выбирает внешний элемент.
+- Properties показывает записанное в разметке жирным, а действующее само по себе — бледным. В
+  значение можно вписать привязку: `{Binding Name}`. «Сбросить» — в меню правой кнопки. Двойной
+  щелчок по имени события создаёт метод.
+
+- Щелчок с `Ctrl` или `Shift` выбирает несколько элементов: они двигаются, удаляются и получают
+  свойства вместе, а кнопка «Выровнять» ставит их по последнему выбранному.
+- У выбранного `Grid` границы строк и столбцов тянут мышью. Щелчок по голубой полоске сверху или
+  слева добавляет границу, двойной щелчок по границе убирает её.
+- Свои контролы из той же папки — в группе «Свои»; нужный `xmlns` допишется сам.
+
+Меняются только нужные атрибуты: остальной текст, отступы и комментарии остаются как были.
+Отмена — обычная, `Ctrl+Z` в редакторе. Пока в разметке ошибка, мышью ничего не меняется.
 
 Без IDE: `rustxaml-preview render main_window.xaml снимок.png --dark --scale 2`.
 

@@ -65,6 +65,18 @@ impl Default for TextStyle {
     }
 }
 
+/// Кусок текста со своим начертанием.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextSpan {
+    /// Длина в байтах; куски идут подряд.
+    pub len: usize,
+    /// Пусто — как у всего текста.
+    pub family: String,
+    pub size: f32,
+    pub weight: u16,
+    pub italic: bool,
+}
+
 /// Одна видимая строка.
 #[derive(Clone, Debug)]
 pub struct Line {
@@ -127,6 +139,18 @@ impl TextEngine {
 
     /// Раскладывает текст; `max_width` ограничивает строку при переносе и многоточии.
     pub fn layout(&mut self, text: &str, style: &TextStyle, max_width: Option<f32>) -> TextLayout {
+        self.layout_spans(text, style, &[], max_width)
+    }
+
+    /// То же, но куски текста могут отличаться шрифтом. Номер куска остаётся у каждого знака:
+    /// по нему [`Scene::rich_text`](crate::Scene::rich_text) выбирает цвет.
+    pub fn layout_spans(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        spans: &[TextSpan],
+        max_width: Option<f32>,
+    ) -> TextLayout {
         let line_height =
             style.line_height.unwrap_or((style.size * 20.0 / 14.0).round()).max(1.0);
         let size = style.size.max(1.0);
@@ -147,7 +171,35 @@ impl TextEngine {
             .filter(|w| w.is_finite() && (style.wrap || style.ellipsis))
             .map(|w| w.max(1.0) + 0.5);
         buffer.set_size(limit, None);
-        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        if spans.is_empty() {
+            buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        } else {
+            let families: Vec<String> = spans
+                .iter()
+                .map(|s| if s.family.is_empty() { String::new() } else { self.family(&s.family) })
+                .collect();
+            let mut at = 0;
+            let mut parts = Vec::with_capacity(spans.len());
+            for (i, span) in spans.iter().enumerate() {
+                let end = (at + span.len).min(text.len());
+                let mut own = attrs
+                    .clone()
+                    .weight(Weight(span.weight))
+                    .style(if span.italic { Style::Italic } else { Style::Normal })
+                    .metadata(i);
+                if !families[i].is_empty() {
+                    own = own.family(Family::Name(&families[i]));
+                }
+                if span.size != style.size {
+                    let own_size = span.size.max(1.0);
+                    let height = style.line_height.unwrap_or((own_size * 20.0 / 14.0).round()).max(1.0);
+                    own = own.metrics(Metrics::new(own_size, height));
+                }
+                parts.push((&text[at..end], own));
+                at = end;
+            }
+            buffer.set_rich_text(parts, &attrs, Shaping::Advanced, None);
+        }
         buffer.shape_until_scroll(&mut self.fonts, false);
 
         let mut starts = vec![0];
@@ -213,6 +265,23 @@ impl TextLayout {
         stops.sort_by_key(|s| s.0);
         stops.dedup_by_key(|s| s.0);
         stops
+    }
+
+    /// Где на экране стоит часть текста: номер строки, x начала и конца от начала строки.
+    pub fn stretches(&self, range: Range<usize>, text: &str) -> Vec<(usize, f32, f32)> {
+        let mut out = Vec::new();
+        for (i, line) in self.lines.iter().enumerate() {
+            if line.range.end <= range.start || line.range.start >= range.end {
+                continue;
+            }
+            let stops = self.stops(i, text);
+            let at = |index: usize| stops.iter().rev().find(|s| s.0 <= index).map_or(0.0, |s| s.1);
+            let (from, to) = (at(range.start.max(line.range.start)), at(range.end.min(line.range.end)));
+            if to > from {
+                out.push((i, from, to));
+            }
+        }
+        out
     }
 
     /// Строка, в которой стоит курсор перед байтом `index`.

@@ -92,6 +92,28 @@
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
+  <Style x:Key="SubtleRepeatButtonStyle" TargetType="RepeatButton">
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="11,5,11,6"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+        <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+        <ContentPresenter x:Name="Content" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
   <Style TargetType="HyperlinkButton">
     <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
     <Setter Property="BorderBrush" Value="Transparent"/>
@@ -301,13 +323,14 @@
     <Setter Property="Cursor" Value="IBeam"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate>
       <Grid RowDefinitions="Auto,*">
-        <ContentPresenter Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
         <Border x:Name="Root" Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"><Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions></Border>
         <Border x:Name="Line" Grid.Row="1" BorderThickness="0,0,0,1" CornerRadius="{TemplateBinding CornerRadius}" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" IsHitTestVisible="False"/>
         <TextBlock x:Name="Placeholder" Grid.Row="1" Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
         <TextPresenter x:Name="Text" Grid.Row="1" Margin="{TemplateBinding Padding}"/>
       </Grid>
       <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="HasText" Value="True"><Setter TargetName="Placeholder" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="BorderThickness" Value="0"><Setter TargetName="Line" Property="BorderBrush" Value="Transparent"/></Trigger>
         <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
@@ -316,6 +339,46 @@
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDisabledBrush}"/><Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/><Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Placeholder" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="RichTextBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="11,6,11,6"/>
+    <Setter Property="MinHeight" Value="80"/>
+    <Setter Property="MinWidth" Value="64"/>
+    <Setter Property="SelectionBrush" Value="{DynamicResource SystemAccentBrush}"/>
+    <Setter Property="Cursor" Value="IBeam"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid RowDefinitions="Auto,*">
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <Border x:Name="Root" Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"><Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions></Border>
+        <Border x:Name="Line" Grid.Row="1" BorderThickness="0,0,0,1" CornerRadius="{TemplateBinding CornerRadius}" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" IsHitTestVisible="False"/>
+        <TextBlock x:Name="Placeholder" Grid.Row="1" Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        <TextPresenter x:Name="Text" Grid.Row="1" Margin="{TemplateBinding Padding}"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="HasText" Value="True"><Setter TargetName="Placeholder" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="BorderThickness" Value="0"><Setter TargetName="Line" Property="BorderBrush" Value="Transparent"/></Trigger>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsFocused" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorInputActiveBrush}"/><Setter TargetName="Line" Property="BorderThickness" Value="0,0,0,2"/><Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDisabledBrush}"/><Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/><Setter TargetName="Text" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Placeholder" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Bold"><Setter Property="FontWeight" Value="Bold"/></Style>
+  <Style TargetType="Italic"><Setter Property="FontStyle" Value="Italic"/></Style>
+  <Style TargetType="Underline"><Setter Property="TextDecorations" Value="Underline"/></Style>
+  <Style TargetType="Hyperlink">
+    <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+    <Setter Property="TextDecorations" Value="Underline"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Style.Triggers><Trigger Property="IsPointerOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorSecondaryBrush}"/></Trigger></Style.Triggers>
   </Style>
 
   <Style TargetType="PasswordBox">
@@ -331,13 +394,14 @@
     <Setter Property="Cursor" Value="IBeam"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate>
       <Grid RowDefinitions="Auto,*">
-        <ContentPresenter Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
         <Border x:Name="Root" Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}"><Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions></Border>
         <Border x:Name="Line" Grid.Row="1" BorderThickness="0,0,0,1" CornerRadius="{TemplateBinding CornerRadius}" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" IsHitTestVisible="False"/>
         <TextBlock x:Name="Placeholder" Grid.Row="1" Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
         <TextPresenter x:Name="Text" Grid.Row="1" Margin="{TemplateBinding Padding}"/>
       </Grid>
       <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="HasText" Value="True"><Setter TargetName="Placeholder" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
         <Trigger Property="IsFocused" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorInputActiveBrush}"/><Setter TargetName="Line" Property="BorderThickness" Value="0,0,0,2"/><Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/></Trigger>
@@ -432,12 +496,13 @@
     <Setter Property="VerticalAlignment" Value="Center"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate>
       <StackPanel>
-        <ContentPresenter Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
         <Border x:Name="Root" MinHeight="32" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
           <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
           <Grid ColumnDefinitions="*,38">
             <TextBlock x:Name="Placeholder" Margin="{TemplateBinding Padding}" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Visibility="Collapsed"/>
             <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding ItemTemplate}" VerticalAlignment="Center"/>
+            <TextBox x:Name="Input" PlaceholderText="{TemplateBinding PlaceholderText}" BorderThickness="0" Background="Transparent" MinHeight="30" Visibility="Collapsed"/>
             <Path Grid.Column="1" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
         </Border>
@@ -448,7 +513,9 @@
         </Popup>
       </StackPanel>
       <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="SelectedIndex" Value="-1"><Setter TargetName="Placeholder" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsEditable" Value="True"><Setter TargetName="Input" Property="Visibility" Value="Visible"/><Setter TargetName="Content" Property="Visibility" Value="Collapsed"/><Setter TargetName="Placeholder" Property="Visibility" Value="Collapsed"/></Trigger>
         <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/></Trigger>
         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDisabledBrush}"/><Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource ControlStrokeColorDefaultBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
@@ -464,6 +531,686 @@
     <Setter Property="MaxWidth" Value="320"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate>
       <Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 4 8 #24000000" CornerRadius="4" Padding="{TemplateBinding Padding}" Margin="0,0,0,8"><ContentPresenter/></Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="TabControl">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource LayerFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate></Setter.Value></Setter>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <DockPanel>
+        <ScrollViewer x:Name="Strip" DockPanel.Dock="Top" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,4"><ItemsPresenter/></ScrollViewer>
+        <Border x:Name="Page" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding SelectedContent}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
+        </Border>
+      </DockPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="TabStripPlacement" Value="Bottom"><Setter TargetName="Strip" Property="DockPanel.Dock" Value="Bottom"/><Setter TargetName="Strip" Property="Margin" Value="0,4,0,0"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="TabItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
+    <Setter Property="Padding" Value="12,6,12,8"/>
+    <Setter Property="MinHeight" Value="36"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid Background="Transparent">
+        <Border x:Name="Root" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+          <ContentPresenter x:Name="Content" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"/>
+        </Border>
+        <Border x:Name="Mark" Height="3" Width="16" CornerRadius="1.5" HorizontalAlignment="Center" VerticalAlignment="Bottom" Background="{DynamicResource AccentFillColorDefaultBrush}" RenderTransform="scale(0,1)">
+          <Border.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.167"/></Border.Transitions>
+        </Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/><Setter TargetName="Mark" Property="RenderTransform" Value="scale(1,1)"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Menu">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="Padding" Value="4,0"/>
+    <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value></Setter>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ItemsPresenter/></Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ContextMenu">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="Normal"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 8 16 #24000000" CornerRadius="8" Padding="0,2" Margin="0,2,0,2" MinWidth="96"><ScrollViewer MaxHeight="600"><ItemsPresenter/></ScrollViewer></Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="MenuItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Padding" Value="11,4,11,5"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid Background="Transparent">
+        <Border x:Name="Root" Margin="4,1,4,1" Background="{DynamicResource SubtleFillColorTransparentBrush}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <Grid x:Name="Marks" Width="28">
+              <ContentPresenter x:Name="Picture" Content="{TemplateBinding Icon}" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+              <Path x:Name="Check" Data="M0,4.5 L3.5,8 L11,0" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"/>
+            </Grid>
+            <ContentPresenter x:Name="Content" Grid.Column="1" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="Gesture" Grid.Column="2" Margin="24,0,0,0" Text="{TemplateBinding InputGestureText}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+            <Path x:Name="Arrow" Grid.Column="3" Margin="24,0,0,0" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" VerticalAlignment="Center" Visibility="Collapsed"/>
+          </Grid>
+        </Border>
+        <Popup x:Name="Sub" Placement="Right" IsOpen="{TemplateBinding IsSubmenuOpen}">
+          <Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 8 16 #24000000" CornerRadius="8" Padding="0,2" Margin="0,2,0,2" MinWidth="96"><ScrollViewer MaxHeight="600"><ItemsPresenter/></ScrollViewer></Border>
+        </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="InputGestureText" Value=""><Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/><Setter TargetName="Picture" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="IsTopLevel" Value="True"><Setter TargetName="Marks" Property="Visibility" Value="Collapsed"/><Setter TargetName="Arrow" Property="Visibility" Value="Collapsed"/><Setter TargetName="Gesture" Property="Visibility" Value="Collapsed"/><Setter TargetName="Root" Property="Margin" Value="0,4"/><Setter TargetName="Sub" Property="Placement" Value="Bottom"/></Trigger>
+        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Gesture" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Check" Property="Stroke" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Picture" Property="Opacity" Value="0.4"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Separator">
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="Margin" Value="0,2"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Height="1" MinWidth="1" Background="{TemplateBinding Background}"/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="TreeView">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderBrush" Value="Transparent"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="0,2"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+        <ScrollViewer HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"><ItemsPresenter/></ScrollViewer>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="TreeViewItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Padding" Value="4,4,12,5"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel>
+        <Grid x:Name="Row" Background="Transparent" MinHeight="32">
+          <Border x:Name="Root" Margin="4,2,4,2" Background="{DynamicResource SubtleFillColorTransparentBrush}" CornerRadius="{TemplateBinding CornerRadius}">
+            <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+            <Grid ColumnDefinitions="Auto,*" Margin="{TemplateBinding Indent}">
+              <Border x:Name="Expander" Width="28" Background="Transparent">
+                <Path x:Name="Arrow" Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden" RenderTransform="rotate(0)">
+                  <Path.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.1"/></Path.Transitions>
+                </Path>
+              </Border>
+              <ContentPresenter x:Name="Content" Grid.Column="1" Margin="{TemplateBinding Padding}" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+          <Border x:Name="Mark" Width="3" Height="16" CornerRadius="1.5" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource AccentFillColorDefaultBrush}" RenderTransform="scale(1,0)">
+            <Border.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.167"/></Border.Transitions>
+          </Border>
+        </Grid>
+        <ItemsPresenter x:Name="Inner" Visibility="Collapsed"/>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Arrow" Property="RenderTransform" Value="rotate(90)"/><Setter TargetName="Inner" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger SourceName="Row" Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/><Setter TargetName="Mark" Property="RenderTransform" Value="scale(1,1)"/></Trigger>
+        <MultiTrigger><Condition Property="IsSelected" Value="True"/><Condition SourceName="Row" Property="IsPointerOver" Value="True"/><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></MultiTrigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="DataGrid">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource LayerFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" ClipToBounds="True">
+        <Grid RowDefinitions="Auto,*">
+          <Border BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1" ClipToBounds="True"><DataGridColumnHeadersPresenter/></Border>
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="{TemplateBinding HorizontalScrollBarVisibility}" VerticalScrollBarVisibility="{TemplateBinding VerticalScrollBarVisibility}"><ItemsPresenter/></ScrollViewer>
+        </Grid>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="DataGridColumnHeader">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="Padding" Value="12,6,8,7"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid x:Name="Root" Background="{TemplateBinding Background}">
+        <Grid ColumnDefinitions="Auto,Auto,*" Margin="{TemplateBinding Padding}">
+          <ContentPresenter VerticalAlignment="Center"/>
+          <Path x:Name="Arrow" Grid.Column="1" Margin="8,0,0,0" Width="8" Data="M0,4 L4,0 L8,4" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" VerticalAlignment="Center" Visibility="Hidden"/>
+        </Grid>
+        <Border x:Name="Gripper" Width="8" HorizontalAlignment="Right" Background="Transparent" Cursor="SizeWE"><Border Width="1" Margin="0,8" HorizontalAlignment="Right" Background="{DynamicResource DividerStrokeColorDefaultBrush}"/></Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="Arrow" Property="Visibility" Value="Visible"/><Setter TargetName="Arrow" Property="RenderTransform" Value="rotate(180)"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="DataGridRow">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
+    <Setter Property="MinHeight" Value="34"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid x:Name="Back" Background="{TemplateBinding Background}">
+        <Border x:Name="Root" Background="Transparent" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"/>
+        <DataGridCellsPresenter/>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource DataGridSelectedRowBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="DataGridCell">
+    <Setter Property="Padding" Value="12,6"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid Background="Transparent">
+        <ContentPresenter x:Name="Content" Margin="{TemplateBinding Padding}"/>
+        <Border x:Name="Frame" BorderBrush="{DynamicResource AccentFillColorDefaultBrush}" BorderThickness="0" CornerRadius="3" Margin="1" IsHitTestVisible="False"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsCurrent" Value="True"><Setter TargetName="Frame" Property="BorderThickness" Value="1"/></Trigger>
+        <Trigger Property="IsEditing" Value="True"><Setter TargetName="Content" Property="Margin" Value="1"/><Setter TargetName="Frame" Property="BorderThickness" Value="0"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="16"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+        <StackPanel>
+          <Button x:Name="Toggle" Style="{StaticResource SubtleButtonStyle}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" MinHeight="46" Padding="16,8,16,8">
+            <Grid ColumnDefinitions="*,Auto">
+              <ContentPresenter x:Name="Head" Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" VerticalAlignment="Center"/>
+              <Path x:Name="Arrow" Grid.Column="1" Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" VerticalAlignment="Center" RenderTransform="rotate(0)">
+                <Path.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.15"/></Path.Transitions>
+              </Path>
+            </Grid>
+          </Button>
+          <Border x:Name="Body" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="{TemplateBinding Padding}" Visibility="Collapsed"><ContentPresenter/></Border>
+        </StackPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsExpanded" Value="True"><Setter TargetName="Body" Property="Visibility" Value="Visible"/><Setter TargetName="Arrow" Property="RenderTransform" Value="rotate(180)"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="GroupBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="12"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid RowDefinitions="Auto,*">
+        <ContentPresenter Content="{TemplateBinding Header}" ContentTemplate="{TemplateBinding HeaderTemplate}" FontWeight="SemiBold" Margin="2,0,0,6"/>
+        <Border Grid.Row="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="GridSplitter">
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="MinWidth" Value="6"/>
+    <Setter Property="MinHeight" Value="6"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border x:Name="Root" Background="Transparent">
+        <Border x:Name="Grip" Background="{TemplateBinding Background}" CornerRadius="2" Margin="1"><Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.1"/></Border.Transitions></Border>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource ControlStrongFillColorDefaultBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="NumberBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="MinWidth" Value="120"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <Grid>
+          <TextBox x:Name="Input" PlaceholderText="{TemplateBinding PlaceholderText}" Padding="11,6,60,6"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0">
+            <RepeatButton x:Name="Up" Style="{StaticResource SubtleRepeatButtonStyle}" IsTabStop="False" Padding="8,0,8,0" MinHeight="24"><Path Data="M0,4 L4,0 L8,4" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></RepeatButton>
+            <RepeatButton x:Name="Down" Style="{StaticResource SubtleRepeatButtonStyle}" IsTabStop="False" Padding="8,0,8,0" MinHeight="24"><Path Data="M0,0 L4,4 L8,0" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></RepeatButton>
+          </StackPanel>
+        </Grid>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="StatusBar">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+    <Setter Property="FontSize" Value="12"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    <Setter Property="Padding" Value="10,4"/>
+    <Setter Property="VerticalAlignment" Value="Bottom"/>
+    <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><DockPanel LastChildFill="False"/></ItemsPanelTemplate></Setter.Value></Setter>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ItemsPresenter/></Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ToolBar">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Padding" Value="4"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2"/></ItemsPanelTemplate></Setter.Value></Setter>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"><ItemsPresenter/></ScrollViewer></Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="ToolBarButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+    <Setter Property="Padding" Value="10,5,10,6"/>
+  </Style>
+
+  <Style x:Key="ToolBarToggleButtonStyle" TargetType="ToggleButton">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Padding" Value="10,5,10,6"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border x:Name="Root" Background="{DynamicResource SubtleFillColorTransparentBrush}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ContentPresenter VerticalAlignment="Center"/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlAltFillColorQuarternaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="ToolBarSeparatorStyle" TargetType="Separator">
+    <Setter Property="Background" Value="{DynamicResource DividerStrokeColorDefaultBrush}"/>
+    <Setter Property="Margin" Value="4,4"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Width="1" Background="{TemplateBinding Background}"/>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="Calendar">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Background" Value="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Padding" Value="8"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+        <StackPanel Width="280" Spacing="4">
+          <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto">
+            <Button x:Name="PreviousYear" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" Padding="0" Width="32" MinHeight="32" HorizontalContentAlignment="Center"><Path Data="M4,0 L0,4 L4,8 M9,0 L5,4 L9,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+            <Border Grid.Column="1"><Button x:Name="Previous" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" Padding="0" Width="32" MinHeight="32" HorizontalContentAlignment="Center"><Path Data="M4,0 L0,4 L4,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Border>
+            <TextBlock x:Name="Title" Grid.Column="2" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <Border Grid.Column="3"><Button x:Name="Next" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" Padding="0" Width="32" MinHeight="32" HorizontalContentAlignment="Center"><Path Data="M0,0 L4,4 L0,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Border>
+            <Border Grid.Column="4"><Button x:Name="NextYear" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" Padding="0" Width="32" MinHeight="32" HorizontalContentAlignment="Center"><Path Data="M0,0 L4,4 L0,8 M5,0 L9,4 L5,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button></Border>
+          </Grid>
+          <UniformGrid x:Name="Days" Columns="7" Rows="7" Height="252"/>
+          <Button x:Name="Today" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" Content="Сегодня" HorizontalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="CalendarDay">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="CornerRadius" Value="16"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid Background="Transparent">
+        <Border x:Name="Root" Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="{TemplateBinding CornerRadius}" Background="{DynamicResource SubtleFillColorTransparentBrush}" BorderThickness="1" BorderBrush="Transparent">
+          <ContentPresenter x:Name="Content" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsOutside" Value="True"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsToday" Value="True"><Setter TargetName="Root" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}"/><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="DatePicker">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlElevationBorderBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="MinWidth" Value="150"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <Border x:Name="Root" MinHeight="32" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+          <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+          <Grid ColumnDefinitions="*,38">
+            <TextBlock x:Name="Shown" Margin="12,5,0,7" Text="{TemplateBinding ShownValue}" VerticalAlignment="Center"/>
+            <Border Grid.Column="1"><Path Data="M0,2 H13 V13 H0 Z M0,5 H13 M3,0 V3 M10,0 V3" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+          </Grid>
+        </Border>
+        <Popup IsOpen="{TemplateBinding IsDropDownOpen}"><Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 8 16 #24000000" CornerRadius="8" Padding="0" Margin="0,2,0,2"><Calendar x:Name="Calendar" Background="Transparent" BorderThickness="0" IsTabStop="False"/></Border></Popup>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDisabledBrush}"/><Setter TargetName="Shown" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="TimePicker">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource ControlFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource ControlElevationBorderBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="MinHeight" Value="32"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="MinWidth" Value="110"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <Border x:Name="Root" MinHeight="32" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}">
+          <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+          <Grid ColumnDefinitions="*,38">
+            <TextBlock x:Name="Shown" Margin="12,5,0,7" Text="{TemplateBinding ShownValue}" VerticalAlignment="Center"/>
+            <Border Grid.Column="1"><Path Data="M6.5,0 A6.5,6.5 0 1 1 6.49,0 M6.5,3 V6.5 L9,8" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Border>
+          </Grid>
+        </Border>
+        <Popup IsOpen="{TemplateBinding IsDropDownOpen}"><Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 8 16 #24000000" CornerRadius="8" Padding="0" Margin="0,2,0,2"><Grid ColumnDefinitions="Auto,Auto"><ListBox x:Name="Hours" Grid.Column="0" Height="240" Width="76" IsTabStop="False"/><ListBox x:Name="Minutes" Grid.Column="1" Height="240" Width="76" IsTabStop="False"/></Grid></Border></Popup>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Root" Property="Background" Value="{DynamicResource ControlFillColorDisabledBrush}"/><Setter TargetName="Shown" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ColorPicker">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="VerticalAlignment" Value="Top"/>
+    <Setter Property="Width" Value="260"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel Spacing="12">
+        <ColorSpectrum x:Name="Field" Channel="Field" Height="180" Cursor="Cross"/>
+        <ColorSpectrum x:Name="Hue" Channel="Hue" Height="12" Margin="2,0"/>
+        <ColorSpectrum x:Name="Alpha" Channel="Alpha" Height="12" Margin="2,0" Visibility="Collapsed"/>
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <Border Width="32" Height="32" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource ControlStrongStrokeColorDefaultBrush}" Background="{TemplateBinding Color}"/>
+          <TextBox x:Name="Hex" Grid.Column="1" MaxLength="9"/>
+        </Grid>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsAlphaEnabled" Value="True"><Setter TargetName="Alpha" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="AutoSuggestBox">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="MinWidth" Value="64"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <StackPanel>
+        <ContentPresenter x:Name="HeaderPart" Content="{TemplateBinding Header}" Margin="0,0,0,4"/>
+        <Grid>
+          <TextBox x:Name="Input" PlaceholderText="{TemplateBinding PlaceholderText}" Padding="11,6,36,6"/>
+          <Button x:Name="Search" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" Padding="7,0,7,0" MinHeight="24"><Path Data="M5.5,1 A4.5,4.5 0 1 1 5.49,1 M9,9 L13,13" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        </Grid>
+        <Popup IsOpen="{TemplateBinding IsDropDownOpen}"><Border Background="{DynamicResource FlyoutBackgroundColorBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" BoxShadow="0 8 16 #24000000" CornerRadius="8" Padding="0,2" Margin="0,2,0,2"><ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}"><ItemsPresenter/></ScrollViewer></Border></Popup>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Header" Value=""><Setter TargetName="HeaderPart" Property="Visibility" Value="Collapsed"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="SplitView">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource LayerFillColorDefaultBrush}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid ClipToBounds="True">
+        <Border x:Name="Body"><Border.Transitions><ThicknessTransition Property="Margin" Duration="0:0:0.15"/></Border.Transitions><ContentPresenter/></Border>
+        <Border x:Name="Shade" Background="#33000000" Visibility="Collapsed"/>
+        <Border x:Name="PaneRoot" HorizontalAlignment="Left" Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" ClipToBounds="True">
+          <Border.Transitions><DoubleTransition Property="Width" Duration="0:0:0.15"/></Border.Transitions>
+          <ContentPresenter Content="{TemplateBinding Pane}" MinWidth="{TemplateBinding OpenPaneLength}"/>
+        </Border>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="NavigationView">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource LayerFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1,1,0,0"/>
+    <Setter Property="CornerRadius" Value="8,0,0,0"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid ColumnDefinitions="Auto,*">
+        <Border x:Name="PaneRoot" Width="{TemplateBinding OpenPaneLength}" ClipToBounds="True">
+          <Border.Transitions><DoubleTransition Property="Width" Duration="0:0:0.15"/></Border.Transitions>
+          <DockPanel MinWidth="{TemplateBinding OpenPaneLength}">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="4,4,0,4">
+              <Button x:Name="PaneToggle" Style="{StaticResource SubtleButtonStyle}" Width="40" MinHeight="36" Padding="0" HorizontalContentAlignment="Center"><Path Data="M0,1 H14 M0,6 H14 M0,11 H14" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+              <TextBlock Text="{TemplateBinding PaneTitle}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+            <ContentPresenter DockPanel.Dock="Bottom" Content="{TemplateBinding PaneFooter}" Margin="0,4,0,8"/>
+            <ScrollViewer><ItemsPresenter/></ScrollViewer>
+          </DockPanel>
+        </Border>
+        <Border Grid.Column="1" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}"><ContentPresenter Content="{TemplateBinding SelectedContent}"/></Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPaneOpen" Value="False"><Setter TargetName="PaneRoot" Property="Width" Value="{TemplateBinding CompactPaneLength}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="NavigationViewItem">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource SubtleFillColorTransparentBrush}"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Grid Background="Transparent">
+        <Border x:Name="Root" Margin="4,2,4,2" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+          <Border.Transitions><BrushTransition Property="Background" Duration="0:0:0.083"/></Border.Transitions>
+          <Grid ColumnDefinitions="40,Auto">
+            <ContentPresenter x:Name="Picture" Content="{TemplateBinding Icon}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <ContentPresenter x:Name="Content" Grid.Column="1" Margin="4,0,12,0" VerticalAlignment="Center"/>
+          </Grid>
+        </Border>
+        <Border x:Name="Mark" Width="3" Height="16" CornerRadius="1.5" Margin="4,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource AccentFillColorDefaultBrush}" RenderTransform="scale(1,0)">
+          <Border.Transitions><TransformTransition Property="RenderTransform" Duration="0:0:0.167"/></Border.Transitions>
+        </Border>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsPointerOver" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorTertiaryBrush}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}"/><Setter TargetName="Mark" Property="RenderTransform" Value="scale(1,1)"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Content" Property="Foreground" Value="{DynamicResource TextFillColorDisabledBrush}"/><Setter TargetName="Picture" Property="Opacity" Value="0.4"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="InfoBar">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
+    <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+    <Setter Property="BorderThickness" Value="1"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="CornerRadius" Value="4"/>
+    <Setter Property="Padding" Value="16,10,8,10"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border x:Name="Root" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+          <Border x:Name="Badge" Width="18" Height="18" CornerRadius="9" VerticalAlignment="Top" Margin="0,3,0,0" Background="{DynamicResource AccentFillColorDefaultBrush}">
+            <Grid><Path x:Name="Info" Data="M1,0 V1.6 M1,3.6 V9" Stroke="{DynamicResource TextOnAccentFillColorPrimaryBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center"/><Path x:Name="Tick" Data="M0,3.5 L3,6.5 L8.5,0" Stroke="{DynamicResource TextOnAccentFillColorPrimaryBrush}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/><Path x:Name="Mark" Data="M1,0 V5.4 M1,7.4 V9" Stroke="{DynamicResource TextOnAccentFillColorPrimaryBrush}" StrokeThickness="1.6" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/><Path x:Name="Cross" Data="M0,0 L7,7 M7,0 L0,7" Stroke="{DynamicResource TextOnAccentFillColorPrimaryBrush}" StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/></Grid>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="2" Margin="0,2,0,2" VerticalAlignment="Center">
+            <TextBlock x:Name="Title" Text="{TemplateBinding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="Message" Text="{TemplateBinding Message}" TextWrapping="Wrap"/>
+            <ContentPresenter/>
+          </StackPanel>
+          <Button x:Name="Close" Grid.Column="2" Style="{StaticResource SubtleButtonStyle}" IsTabStop="False" VerticalAlignment="Top" Width="32" MinHeight="28" Padding="0" HorizontalContentAlignment="Center" ToolTip="Закрыть"><Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center" /></Button>
+        </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsOpen" Value="False"><Setter TargetName="Root" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="IsClosable" Value="False"><Setter TargetName="Close" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="Title" Value=""><Setter TargetName="Title" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="Message" Value=""><Setter TargetName="Message" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="Severity" Value="Success"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SystemFillColorSuccessBrush}"/><Setter TargetName="Info" Property="Visibility" Value="Collapsed"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="Severity" Value="Warning"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SystemFillColorCautionBrush}"/><Setter TargetName="Info" Property="Visibility" Value="Collapsed"/><Setter TargetName="Mark" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="Severity" Value="Error"><Setter TargetName="Badge" Property="Background" Value="{DynamicResource SystemFillColorCriticalBrush}"/><Setter TargetName="Info" Property="Visibility" Value="Collapsed"/><Setter TargetName="Cross" Property="Visibility" Value="Visible"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="ContentDialog">
+    <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+    <Setter Property="MinWidth" Value="320"/>
+    <Setter Property="MaxWidth" Value="548"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Popup IsOpen="{TemplateBinding IsOpen}" Placement="Window">
+        <Grid Background="#4D000000">
+          <Border MinWidth="{TemplateBinding MinWidth}" MaxWidth="{TemplateBinding MaxWidth}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{DynamicResource SurfaceStrokeColorFlyoutBrush}" BorderThickness="1" CornerRadius="8" BoxShadow="0 16 32 #40000000">
+            <Grid RowDefinitions="*,Auto">
+              <StackPanel Margin="24,20,24,24" Spacing="12">
+                <TextBlock x:Name="Title" Text="{TemplateBinding Title}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <ContentPresenter/>
+              </StackPanel>
+              <Border x:Name="Bar" Grid.Row="1" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" CornerRadius="0,0,8,8" Padding="24,20">
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                  <Button x:Name="Primary" Style="{StaticResource AccentButtonStyle}" Content="{TemplateBinding PrimaryButtonText}" IsEnabled="{TemplateBinding IsPrimaryButtonEnabled}" MinWidth="110" HorizontalContentAlignment="Center"/>
+                  <Button x:Name="Secondary" Content="{TemplateBinding SecondaryButtonText}" MinWidth="110" HorizontalContentAlignment="Center"/>
+                  <Button x:Name="Cancel" Content="{TemplateBinding CloseButtonText}" MinWidth="110" HorizontalContentAlignment="Center"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </Border>
+        </Grid>
+      </Popup>
+      <ControlTemplate.Triggers>
+        <Trigger Property="Title" Value=""><Setter TargetName="Title" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="PrimaryButtonText" Value=""><Setter TargetName="Primary" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="SecondaryButtonText" Value=""><Setter TargetName="Secondary" Property="Visibility" Value="Collapsed"/></Trigger>
+        <Trigger Property="CloseButtonText" Value=""><Setter TargetName="Cancel" Property="Visibility" Value="Collapsed"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="WebView">
+    <Setter Property="MinWidth" Value="40"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Background" Value="{DynamicResource ControlAltFillColorSecondaryBrush}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" ClipToBounds="True">
+        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Path Data="M10,1 A9,9 0 1 1 9.99,1 M1,10 H19 M10,1 C5,6 5,14 10,19 M10,1 C15,6 15,14 10,19" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.4" HorizontalAlignment="Center"/>
+          <TextBlock Text="{TemplateBinding Source}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+      </Border>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style TargetType="MediaElement">
+    <Setter Property="MinWidth" Value="40"/>
+    <Setter Property="MinHeight" Value="40"/>
+    <Setter Property="IsTabStop" Value="False"/>
+    <Setter Property="Background" Value="{DynamicResource ControlAltFillColorSecondaryBrush}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate>
+      <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" ClipToBounds="True">
+        <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Path Data="M1,1 H21 V17 H1 Z M9,5 L15,9 L9,13 Z" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.4" HorizontalAlignment="Center"/>
+          <TextBlock Text="{TemplateBinding Source}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </StackPanel>
+      </Border>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
 
