@@ -51,8 +51,36 @@ fn button1_click(&mut self, _ui: &mut Ui, _e: &ClickArgs) {
 | Windows 11 | основная, проверяется |
 | Linux (Debian 13, X11) | сборка, тесты, окна, клавиатура и буфер обмена проверены в контейнере |
 | macOS (Apple Silicon) | проходит `cargo check`, на настоящем Mac **не запускалось** |
+| FossAi (`x86_64-unknown-freeos`) | RustXaml: окна, ввод, отрисовка процессором; проверено в QEMU на «Программах и компонентах» FossAi |
 
 Wayland отдельно не проверялся. Скрипты сборки плагинов написаны для Windows.
+
+## RustXaml в FossAi
+
+[FossAi](https://github.com/anomal3/FreeOpenSourceSystemAI) — своя ОС на Rust со своей `std`
+(цель `<арх>-unknown-freeos`, `target_os = "freeos"`). RustXaml работает там без winit, wgpu и wry:
+
+| Что | В Windows, Linux, macOS | В FossAi |
+|---|---|---|
+| Окна и ввод | winit | окна стола FossAi, `rustxaml/src/window_fossai.rs` |
+| Кадр | wgpu или процессор + softbuffer | процессор (tiny-skia) прямо в поверхность окна, только изменившийся прямоугольник |
+| Шрифты | системные через fontdb | TrueType системы: Inter, DejaVu Sans, JetBrains Mono |
+| Выбор файла | rfd | системное окно `/bin/filedlg` (модальное к окну программы) |
+| `message_box`, `confirm` | rfd | своё окно RustXaml (`message.xaml`) |
+| Буфер обмена | arboard | буфер системы |
+| Масштаб и тема | от окна | из «Параметров» FossAi, меняются на ходу |
+| Дата | системная | часы системы и часовой пояс из «Параметров» |
+
+Вызовы системы собраны в `rustforms-platform/src/fossai.rs`: номера и раскладки — договор ядра FossAi,
+зависимости от крейтов FossAi нет. Программа живёт, пока открыто её окно; очередь событий
+спрашивается раз в 30 мс, как у остальных программ FossAi, своих потоков и служб нет.
+
+```toml
+rustxaml = { path = "…/crates/rustxaml", default-features = false }   # без wgpu
+```
+
+Собирает FossAi сама (`cargo xtask`, `ports/rustxaml` в репозитории FossAi): снимок RustForms на
+записанной ревизии, `-Zbuild-std` и её цель. Первое приложение — «Программы и компоненты» (`/bin/appwiz`).
 
 ## Быстрый старт
 
@@ -369,6 +397,12 @@ examples/                   hello, custom, dialogs, xaml-gallery, xaml-todo, xam
 Проверка: `cargo test` и `cargo clippy --all-targets`.
 
 Внутри: `winit` (окна), `tiny-skia` и `softbuffer` (рисование), `cosmic-text` (текст), `egui` (панели отдельного дизайнера), `wgpu` (отрисовка RustXaml).
+
+## Лицензия
+
+[MIT-0](LICENSE) (MIT No Attribution): можно бесплатно использовать, менять и распространять без
+каких-либо обязательств. Ссылка на [github.com/anomal3/RustForms](https://github.com/anomal3/RustForms)
+и упоминание автора идеи приветствуются, но не обязательны.
 
 ## Чего пока нет
 
