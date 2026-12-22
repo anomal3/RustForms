@@ -108,30 +108,85 @@ pub(crate) struct Area {
     pub bottom: usize,
 }
 
-/// Что изменилось с прошлого кадра. `None` — ничего.
-pub(crate) fn damage(old: &[Instance], new: &[Instance], width: u32, height: u32) -> Option<Area> {
+impl Area {
+    fn size(&self) -> usize {
+        (self.right - self.left) * (self.bottom - self.top)
+    }
+
+    fn union(&self, other: &Area) -> Area {
+        Area {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+
+    /// Пересекаются или почти касаются (`gap` точек между ними).
+    fn near(&self, other: &Area, gap: usize) -> bool {
+        self.left <= other.right + gap
+            && other.left <= self.right + gap
+            && self.top <= other.bottom + gap
+            && other.top <= self.bottom + gap
+    }
+}
+
+/// Сколько отдельных прямоугольников перерисовки держит кадр: больше - соседние
+/// сливаются.
+const MAX_AREAS: usize = 12;
+
+/// Что изменилось с прошлого кадра - несколько прямоугольников, а не один общий:
+/// число в строке таблицы и график в другом углу окна не тянут за собой всё
+/// между ними. Пусто - ничего.
+pub(crate) fn damage_areas(old: &[Instance], new: &[Instance], width: u32, height: u32) -> Vec<Area> {
     let same = |(a, b): &(&Instance, &Instance)| a == b;
     let head = old.iter().zip(new).take_while(same).count();
     let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(same).count();
     let (old, new) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
-    // Фигур столько же — сравниваются по одной: между изменившимися могут быть прежние.
     let changed: Vec<&Instance> = if old.len() == new.len() {
         old.iter().zip(new).filter(|p| !same(p)).flat_map(|(a, b)| [a, b]).collect()
     } else {
         old.iter().chain(new).collect()
     };
-    let (mut left, mut top, mut right, mut bottom) = (f32::INFINITY, f32::INFINITY, 0.0f32, 0.0f32);
+    let mut areas: Vec<Area> = Vec::new();
     for b in changed.into_iter().map(Instance::bounds).filter(|b| b[0] < b[2] && b[1] < b[3]) {
-        (left, top) = (left.min(b[0]), top.min(b[1]));
-        (right, bottom) = (right.max(b[2]), bottom.max(b[3]));
+        let mut area = Area {
+            left: b[0].clamp(0.0, width as f32).floor() as usize,
+            top: b[1].clamp(0.0, height as f32).floor() as usize,
+            right: b[2].clamp(0.0, width as f32).ceil() as usize,
+            bottom: b[3].clamp(0.0, height as f32).ceil() as usize,
+        };
+        if area.left >= area.right || area.top >= area.bottom {
+            continue;
+        }
+        // Слить со всеми, кого задевает (и тех, кого задело слитое).
+        while let Some(at) = areas.iter().position(|a| a.near(&area, 2)) {
+            area = area.union(&areas.swap_remove(at));
+        }
+        areas.push(area);
     }
-    let area = Area {
-        left: left.clamp(0.0, width as f32).floor() as usize,
-        top: top.clamp(0.0, height as f32).floor() as usize,
-        right: right.clamp(0.0, width as f32).ceil() as usize,
-        bottom: bottom.clamp(0.0, height as f32).ceil() as usize,
-    };
-    (area.left < area.right && area.top < area.bottom).then_some(area)
+    // Слишком много - сливаются пары с наименьшей лишней площадью.
+    while areas.len() > MAX_AREAS {
+        let mut best = (0, 1, usize::MAX);
+        for i in 0..areas.len() {
+            for j in i + 1..areas.len() {
+                let u = areas[i].union(&areas[j]);
+                let extra = u.size().saturating_sub(areas[i].size() + areas[j].size());
+                if extra < best.2 {
+                    best = (i, j, extra);
+                }
+            }
+        }
+        let merged = areas[best.0].union(&areas[best.1]);
+        areas.swap_remove(best.1);
+        areas[best.0] = merged;
+    }
+    areas
+}
+
+/// Что изменилось с прошлого кадра - одним прямоугольником. `None` — ничего.
+pub(crate) fn damage(old: &[Instance], new: &[Instance], width: u32, height: u32) -> Option<Area> {
+    damage_areas(old, new, width, height).into_iter().reduce(|a, b| a.union(&b))
 }
 
 impl Frame<'_> {
@@ -372,5 +427,34 @@ mod tests {
         render(&second, white, &mut full, None);
         assert!(partial == full);
         assert_eq!(damage(&first.instances, &first.instances, 300, 200), None);
+    }
+
+    /// Две далёкие правки - два прямоугольника, и кадр по ним тот же, что полный.
+    #[test]
+    fn distant_changes_are_separate_areas() {
+        let mut engine = TextEngine::new();
+        let mut scene = |a: u8| {
+            let mut s = Scene::new();
+            s.rect(Rect::new(0.0, 0.0, 400.0, 300.0), [0.0; 4], Color::rgb(240, 240, 240));
+            s.rect(Rect::new(10.0, 10.0, 20.0, 20.0), [2.0; 4], Color::rgb(a, 0, 0));
+            s.rect(Rect::new(100.0, 100.0, 50.0, 50.0), [0.0; 4], Color::rgb(0, 90, 0));
+            s.rect(Rect::new(360.0, 260.0, 30.0, 30.0), [0.0; 4], Color::rgb(0, 0, a));
+            let mut e = Encoder::new();
+            e.encode(&s, 1.0, &mut engine);
+            e
+        };
+        let (first, second) = (scene(10), scene(200));
+        let areas = damage_areas(&first.instances, &second.instances, 400, 300);
+        assert_eq!(areas.len(), 2, "{areas:?}");
+        assert!(areas.iter().all(|a| a.size() < 2_000), "{areas:?}");
+        let white = [1.0; 4];
+        let mut partial = Bitmap { width: 400, height: 300, data: Vec::new() };
+        let mut full = partial.clone();
+        render(&first, white, &mut partial, None);
+        for area in areas {
+            render(&second, white, &mut partial, Some(area));
+        }
+        render(&second, white, &mut full, None);
+        assert!(partial == full);
     }
 }

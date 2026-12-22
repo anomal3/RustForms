@@ -214,8 +214,8 @@ impl Canvas {
     }
 
     /// Рисует кадр `width × height` точек в `target` (строки подряд, по 4 байта: R,G,B,A при
-    /// `rgb`, иначе B,G,R,A). Ответ — изменившийся прямоугольник `(x, y, w, h)`, `None` —
-    /// кадр тот же.
+    /// `rgb`, иначе B,G,R,A) - только то, что изменилось с прошлого кадра. Ответ -
+    /// перерисованные прямоугольники `(x, y, w, h)`, пусто - кадр тот же.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_into(
         &mut self,
@@ -226,42 +226,59 @@ impl Canvas {
         (width, height): (u32, u32),
         target: &mut [[u8; 4]],
         rgb: bool,
-    ) -> Option<(u32, u32, u32, u32)> {
+    ) -> Vec<(u32, u32, u32, u32)> {
         if width == 0 || height == 0 || target.len() < width as usize * height as usize {
-            return None;
+            return Vec::new();
         }
         self.encoder.encode(scene, scale, engine);
         let encoder = &self.encoder;
         let key = (encoder.atlas.version, clear);
-        let area = match &self.last {
+        let damaged = match &self.last {
             Some((instances, ramps, version, back))
                 if (self.frame.width, self.frame.height) == (width, height)
                     && *ramps == encoder.ramps
                     && (*version, *back) == key =>
             {
-                Some(cpu::damage(instances, &encoder.instances, width, height)?)
+                let areas = cpu::damage_areas(instances, &encoder.instances, width, height);
+                if areas.is_empty() {
+                    return Vec::new();
+                }
+                Some(areas)
             }
             _ => None,
         };
         (self.frame.width, self.frame.height) = (width, height);
-        cpu::render(encoder, premultiplied(Color { a: 255, ..clear }), &mut self.frame, area);
-        self.last = Some((encoder.instances.clone(), encoder.ramps.clone(), key.0, key.1));
-        let (left, top, right, bottom) = match area {
-            Some(a) => (a.left, a.top, a.right.min(width as usize), a.bottom.min(height as usize)),
-            None => (0, 0, width as usize, height as usize),
+        let back = premultiplied(Color { a: 255, ..clear });
+        let areas = match damaged {
+            Some(areas) => {
+                for area in &areas {
+                    cpu::render(encoder, back, &mut self.frame, Some(*area));
+                }
+                areas
+            }
+            None => {
+                cpu::render(encoder, back, &mut self.frame, None);
+                vec![cpu::Area { left: 0, top: 0, right: width as usize, bottom: height as usize }]
+            }
         };
-        if right <= left || bottom <= top {
-            return None;
-        }
+        self.last = Some((encoder.instances.clone(), encoder.ramps.clone(), key.0, key.1));
         let row = width as usize;
         let source = self.frame.data.as_chunks::<4>().0;
-        for y in top..bottom {
-            let (from, to) = (y * row + left, y * row + right);
-            for (out, p) in target[from..to].iter_mut().zip(&source[from..to]) {
-                *out = if rgb { [p[0], p[1], p[2], 255] } else { [p[2], p[1], p[0], 255] };
+        let mut shown = Vec::new();
+        for a in areas {
+            let (left, top, right, bottom) = (a.left, a.top, a.right.min(width as usize), a.bottom.min(height as usize));
+            if right <= left || bottom <= top {
+                continue;
             }
+            for y in top..bottom {
+                let (from, to) = (y * row + left, y * row + right);
+                for (out, p) in target[from..to].iter_mut().zip(&source[from..to]) {
+                    *out = if rgb { [p[0], p[1], p[2], 255] } else { [p[2], p[1], p[0], 255] };
+                }
+            }
+            shown.push((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32));
         }
-        Some((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
+        shown
     }
 }
 

@@ -144,13 +144,17 @@ impl Open {
             self.window.pixels(),
             rgb,
         );
-        let (x, y, w, h) = if self.unshown { (0, 0, width, height) } else {
-            match drawn {
-                Some(area) => area,
-                None => return,
+        // Только изменившиеся прямоугольники: таблица, где сменилось одно число, не
+        // гонит через стол всё окно.
+        if self.unshown {
+            self.unshown = !self.window.commit(0, 0, width, height);
+            return;
+        }
+        for (x, y, w, h) in drawn {
+            if !self.window.commit(x, y, w, h) {
+                self.unshown = true;
             }
-        };
-        self.unshown = !self.window.commit(x, y, w, h);
+        }
     }
 
     /// Переносит в окно стола то, что изменилось в дереве.
