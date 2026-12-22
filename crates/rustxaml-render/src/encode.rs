@@ -35,7 +35,9 @@ pub(crate) struct Instance {
     pub place: [f32; 4],
     /// Умноженный на прозрачность цвет.
     pub color: [f32; 4],
-    /// Толщина рамки или размытие тени.
+    /// Толщина рамки или размытие тени; у картинки - её номер (рисованию не
+    /// нужен): иначе новая картинка на месте прежней выглядела бы той же
+    /// фигурой, и место не перерисовывалось.
     pub extra: [f32; 4],
     /// Место в текстуре либо точки градиента.
     pub source: [f32; 4],
@@ -341,6 +343,7 @@ impl Encoder {
                 base.place[2] = KIND_TEXTURE;
                 base.source = [0.0, 0.0, 1.0, 1.0];
                 base.color = [item.opacity; 4];
+                base.extra = [(image.id & 0xFFFF) as f32, ((image.id >> 16) & 0xFF_FFFF) as f32, level as f32, 0.0];
                 self.push(Texture::Image(image.clone(), level), base);
             }
             Shape::Path { path, stroke } => {

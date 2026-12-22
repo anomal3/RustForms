@@ -550,6 +550,24 @@ mod tests {
         assert_eq!(damage(&first.instances, &first.instances, 300, 200), None);
     }
 
+    /// Другая картинка на том же месте (строка списка показала другой пункт).
+    #[test]
+    fn another_image_in_the_same_place_is_damage() {
+        let mut engine = TextEngine::new();
+        let picture = |value: u8| std::rc::Rc::new(crate::Image::from_rgba(2, 2, vec![value; 16]));
+        let mut scene = |image: &std::rc::Rc<crate::Image>| {
+            let mut s = Scene::new();
+            s.image(image.clone(), Rect::new(10.0, 10.0, 32.0, 32.0), [0.0; 4]);
+            let mut e = Encoder::new();
+            e.encode(&s, 1.0, &mut engine);
+            e
+        };
+        let (a, b) = (picture(10), picture(200));
+        let (first, second, again) = (scene(&a), scene(&b), scene(&a));
+        assert_eq!(damage_areas(&first.instances, &second.instances, 100, 100).len(), 1);
+        assert!(damage_areas(&first.instances, &again.instances, 100, 100).is_empty());
+    }
+
     /// Фигура вставлена в начало: остальные сдвинулись, но перерисовывается только она.
     #[test]
     fn a_shifted_list_damages_only_what_is_new() {
