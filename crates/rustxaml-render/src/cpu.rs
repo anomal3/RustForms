@@ -146,7 +146,18 @@ pub(crate) fn damage_areas(old: &[Instance], new: &[Instance], width: u32, heigh
     let changed: Vec<&Instance> = if old.len() == new.len() {
         old.iter().zip(new).filter(|p| !same(p)).flat_map(|(a, b)| [a, b]).collect()
     } else {
-        old.iter().chain(new).collect()
+        // Фигур стало больше или меньше (в строке другая длина текста): всё после
+        // неё сдвинулось, но не изменилось. Перерисовать надо только фигуры,
+        // которых нет в другом кадре; сдвинутые прежние лягут на место сами -
+        // перерисовка области рисует все фигуры, что её задевают, по порядку.
+        let mut count: std::collections::HashMap<&[u8], (i32, &Instance)> = std::collections::HashMap::new();
+        for it in old {
+            count.entry(bytemuck::bytes_of(it)).or_insert((0, it)).0 += 1;
+        }
+        for it in new {
+            count.entry(bytemuck::bytes_of(it)).or_insert((0, it)).0 -= 1;
+        }
+        count.into_values().filter(|(n, _)| *n != 0).map(|(_, it)| it).collect()
     };
     let mut areas: Vec<Area> = Vec::new();
     for b in changed.into_iter().map(Instance::bounds).filter(|b| b[0] < b[2] && b[1] < b[3]) {
@@ -452,6 +463,36 @@ mod tests {
         render(&second, white, &mut full, None);
         assert!(partial == full);
         assert_eq!(damage(&first.instances, &first.instances, 300, 200), None);
+    }
+
+    /// Фигура вставлена в начало: остальные сдвинулись, но перерисовывается только она.
+    #[test]
+    fn a_shifted_list_damages_only_what_is_new() {
+        let mut engine = TextEngine::new();
+        let mut scene = |extra: bool| {
+            let mut s = Scene::new();
+            s.rect(Rect::new(0.0, 0.0, 400.0, 300.0), [0.0; 4], Color::rgb(240, 240, 240));
+            if extra {
+                s.rect(Rect::new(10.0, 10.0, 20.0, 20.0), [0.0; 4], Color::rgb(200, 0, 0));
+            }
+            for i in 0..10 {
+                s.rect(Rect::new(50.0, 40.0 + i as f32 * 25.0, 300.0, 20.0), [3.0; 4], Color::rgb(0, 90, i * 20));
+            }
+            let mut e = Encoder::new();
+            e.encode(&s, 1.0, &mut engine);
+            e
+        };
+        let (first, second) = (scene(false), scene(true));
+        let areas = damage_areas(&first.instances, &second.instances, 400, 300);
+        assert_eq!(areas.len(), 1, "{areas:?}");
+        assert!(areas[0].size() < 1_000, "{areas:?}");
+        let white = [1.0; 4];
+        let mut partial = Bitmap { width: 400, height: 300, data: Vec::new() };
+        let mut full = partial.clone();
+        render(&first, white, &mut partial, None);
+        render(&second, white, &mut partial, Some(areas[0]));
+        render(&second, white, &mut full, None);
+        assert!(partial == full);
     }
 
     /// Две далёкие правки - два прямоугольника, и кадр по ним тот же, что полный.
