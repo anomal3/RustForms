@@ -21,6 +21,10 @@ const REPEAT_EVERY: f64 = 0.05;
 pub(crate) const BAR_THIN: f32 = 6.0;
 pub(crate) const BAR_WIDE: f32 = 12.0;
 
+/// Через сколько секунд без ввода каретка перестаёт мигать и горит ровно (чётное число фаз):
+/// окно, оставленное с курсором в поле, не перерисовывается дважды в секунду.
+const CARET_REST: f64 = 0.53 * 40.0;
+
 #[derive(Default)]
 pub(crate) struct InputState {
     pub mouse: Point,
@@ -34,6 +38,10 @@ pub(crate) struct InputState {
     last_click: Option<(f64, Point, u32)>,
     /// Когда `RepeatButton` сработает снова.
     repeat_at: Option<f64>,
+    /// Горит ли каретка в последнем нарисованном кадре.
+    pub caret_painted: bool,
+    /// Окно не активно: каретки нет, как в Windows.
+    pub window_inactive: bool,
     /// Над чем ждём подсказку и когда показать.
     tip_wait: Option<(NodeId, f64)>,
     pub tooltip: Option<NodeId>,
@@ -1010,7 +1018,9 @@ impl Tree {
             self.paint_dirty = true;
             running = true;
         }
-        if self.caret_shown() != self.caret_shown_at(time - 0.02) {
+        // С тем, что нарисовано, а не с «20 мс назад»: цикл окна просыпается позже срока
+        // (FossAi — до 30 мс), и пропущенная смена оставляла каретку погашенной.
+        if self.caret_shown() != self.input.caret_painted {
             self.paint_dirty = true;
         }
         running
@@ -1031,18 +1041,36 @@ impl Tree {
         self.input
             .focus
             .and_then(|f| self.edit(f))
-            .is_some_and(|e| (((time - e.active_at).max(0.0) / 0.53) as u64).is_multiple_of(2))
+            .is_some_and(|e| {
+                let passed = (time - e.active_at).max(0.0);
+                passed >= CARET_REST || ((passed / 0.53) as u64).is_multiple_of(2)
+            })
     }
 
     pub fn caret_shown(&self) -> bool {
-        self.caret_shown_at(self.time)
+        !self.input.window_inactive && self.caret_shown_at(self.time)
+    }
+
+    /// Окно стало активным или перестало: каретка мигает только в активном, с начала фазы.
+    pub fn set_window_active(&mut self, active: bool) {
+        self.input.window_inactive = !active;
+        let time = self.time;
+        if active
+            && let Some(id) = self.input.focus
+            && let Some(edit) = self.edit_mut(id)
+        {
+            edit.active_at = time;
+        }
+        if self.input.focus.is_some_and(|f| self.edit(f).is_some()) {
+            self.paint_dirty = true;
+        }
     }
 
     /// Когда проснуться, если ничего не происходит.
     pub fn next_wakeup(&self) -> Option<f64> {
-        let caret = self.input.focus.and_then(|f| self.edit(f)).map(|e| {
+        let caret = self.input.focus.filter(|_| !self.input.window_inactive).and_then(|f| self.edit(f)).and_then(|e| {
             let passed = (self.time - e.active_at).max(0.0);
-            e.active_at + ((passed / 0.53).floor() + 1.0) * 0.53
+            (passed < CARET_REST).then(|| e.active_at + ((passed / 0.53).floor() + 1.0) * 0.53)
         });
         let tip = self.input.tip_wait.map(|t| t.1).filter(|t| t.is_finite());
         let menu = self.input.menu_wait.map(|w| w.1);

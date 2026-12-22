@@ -506,6 +506,7 @@ impl ApplicationHandler for Runtime {
             WindowEvent::Ime(Ime::Preedit(text, _)) => host.preedit(&text),
             WindowEvent::Ime(Ime::Commit(text)) => host.text_input(&text),
             WindowEvent::Focused(false) => host.focus_lost(),
+            WindowEvent::Focused(true) => host.focus_gained(),
             _ => return,
         }
         self.settle(event_loop);

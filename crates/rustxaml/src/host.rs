@@ -309,6 +309,7 @@ impl Host {
 
     pub fn focus_lost(&mut self) {
         self.input(|t| {
+            t.set_window_active(false);
             t.hide_tooltip();
             for popup in t.popups.clone() {
                 let dialog = t.node(popup).and_then(|n| n.scope.templated).is_some_and(|o| t.dialog() == Some(o));
@@ -317,6 +318,11 @@ impl Host {
                 }
             }
         });
+    }
+
+    /// Окно снова активно: каретка поля с фокусом видна.
+    pub fn focus_gained(&mut self) {
+        self.input(|t| t.set_window_active(true));
     }
 
     /// Двигает время. `true` — следующий кадр нужен сразу.

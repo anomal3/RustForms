@@ -204,6 +204,9 @@ impl Tree {
             } else {
                 scene.text(layout.clone(), Point::default(), area.width, brush.clone());
             }
+            if focused {
+                self.input.caret_painted = self.caret_shown();
+            }
             if focused && self.caret_shown() {
                 let caret = self.caret_rect(owner, &layout, area.width);
                 let x = (caret.x * self.scale).round() / self.scale;

@@ -275,6 +275,7 @@ impl Open {
                 }
             }
             WIN_FOCUS if event.code == 0 => host.focus_lost(),
+            WIN_FOCUS => host.focus_gained(),
             _ => {}
         }
         false
