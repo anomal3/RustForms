@@ -372,7 +372,14 @@ impl Host {
     /// Выполняет присланное из других потоков через `Dispatcher`.
     pub(crate) fn run_posted(&mut self) {
         let key = self.tree.borrow().key;
-        for action in crate::window_handle::take_posted(key) {
+        let posted = crate::window_handle::take_posted(key);
+        // Нечего делать - и согласовывать нечего: цикл окна FossAi спрашивает
+        // раз в 30 мс, и проход по всем привязкам на каждом опросе стоил окну
+        // в покое заметной доли процессора.
+        if posted.is_empty() {
+            return;
+        }
+        for action in posted {
             if let Some(window) = self.window_any() {
                 action(window);
             }
