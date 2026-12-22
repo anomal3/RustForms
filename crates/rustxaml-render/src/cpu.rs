@@ -254,6 +254,13 @@ impl Frame<'_> {
         let (solid_top, solid_bottom) =
             ((device.y - 0.01).max(open[1] - 0.5), (device.y + device.height + 0.01).min(open[3] + 0.5));
         let corner = round * unit;
+        // Буква без поворота и масштаба (почти весь текст окна): точка середины -
+        // прямо из атласа целыми числами; края, обрезка и поворот - как раньше.
+        let glyph = if kind == KIND_TEXTURE && it.gradient[0] == 0.0 && it.matrix == [1.0, 0.0, 0.0, 1.0] {
+            inner.and_then(|open| Glyph::of(it, pixels, open))
+        } else {
+            None
+        };
 
         for y in first..last {
             let row = (y - top) * self.width;
@@ -269,6 +276,17 @@ impl Frame<'_> {
                 {
                     fill(&mut row[x..solid.1], &it.color);
                     x = solid.1;
+                    continue;
+                }
+                if let Some(g) = &glyph
+                    && y >= g.y0
+                    && y < g.y1
+                    && x >= g.x0
+                    && x < g.x1
+                {
+                    let end = g.x1.min(right);
+                    g.draw(pixels, y, x, end, &mut row[x..end]);
+                    x = end;
                     continue;
                 }
                 let px = x as f32 + 0.5;
@@ -336,6 +354,73 @@ impl Frame<'_> {
             alpha *= coverage(x, y, &it.clip_rect, &it.clip_radii, it.clip_place[3]);
         }
         Some((color, alpha))
+    }
+}
+
+/// Середина буквы, которая ложится на точки экрана один к одному.
+struct Glyph {
+    /// Точки экрана середины (без краёв и обрезки): `x0..x1`, `y0..y1`.
+    x0: usize,
+    x1: usize,
+    y0: usize,
+    y1: usize,
+    /// Сдвиг атласа: точка `(x, y)` - точка атласа `(x + dx, y + dy)`.
+    dx: i64,
+    dy: i64,
+    /// Цвет, умноженный на прозрачность, 0..=255.
+    color: [u32; 4],
+}
+
+impl Glyph {
+    fn of(it: &Instance, pixels: &Pixels, open: [f32; 4]) -> Option<Glyph> {
+        let (pw, ph) = (pixels.width as f32, pixels.height as f32);
+        let r = &it.rect;
+        let (rx, ry) = (it.place[0] + r[0], it.place[1] + r[1]);
+        let (sw, sh) = (it.source[2] * pw, it.source[3] * ph);
+        if (sw - r[2]).abs() > 1e-3 || (sh - r[3]).abs() > 1e-3 {
+            return None;
+        }
+        let (ox, oy) = (it.source[0] * pw - rx, it.source[1] * ph - ry);
+        if (ox - ox.round()).abs() > 1e-3 || (oy - oy.round()).abs() > 1e-3 {
+            return None;
+        }
+        let x0 = rx.ceil().max((open[0] - 0.5).ceil()).max(0.0);
+        let x1 = (rx + r[2]).floor().min((open[2] - 0.5).floor() + 1.0);
+        let y0 = ry.ceil().max((open[1] - 0.5).ceil()).max(0.0);
+        let y1 = (ry + r[3]).floor().min((open[3] - 0.5).floor() + 1.0);
+        if !(x1 > x0 && y1 > y0) {
+            return None;
+        }
+        Some(Glyph {
+            x0: x0 as usize,
+            x1: x1 as usize,
+            y0: y0 as usize,
+            y1: y1 as usize,
+            dx: ox.round() as i64,
+            dy: oy.round() as i64,
+            color: it.color.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u32),
+        })
+    }
+
+    /// Точки `from..to` строки `y` (`out` - они же).
+    fn draw(&self, pixels: &Pixels, y: usize, from: usize, to: usize, out: &mut [[u8; 4]]) {
+        let ty = (y as i64 + self.dy).clamp(0, pixels.height as i64 - 1) as usize;
+        let line = ty * pixels.width;
+        for (x, target) in (from..to).zip(out.iter_mut()) {
+            let tx = (x as i64 + self.dx).clamp(0, pixels.width as i64 - 1) as usize;
+            let i = (line + tx) * 4;
+            let texel = &pixels.data[i..i + 4];
+            let a = (self.color[3] * u32::from(texel[3]) + 127) / 255;
+            if a == 0 {
+                continue;
+            }
+            let keep = 255 - a;
+            for c in 0..3 {
+                let src = (self.color[c] * u32::from(texel[c]) + 127) / 255;
+                target[c] = (src + (u32::from(target[c]) * keep + 127) / 255).min(255) as u8;
+            }
+            target[3] = (a + (u32::from(target[3]) * keep + 127) / 255).min(255) as u8;
+        }
     }
 }
 
