@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>dev.rustforms.rustrover</id>
     <name>RustForms</name>
-    <version>0.12.0</version>
+    <version>0.13.0</version>
     <vendor>RustForms</vendor>
     <description><![CDATA[
     RustForms: формы как в WinForms с дизайнером. RustXaml: окна с разметкой XAML,

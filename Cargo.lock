@@ -916,7 +916,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "custom"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustforms",
 ]
@@ -950,7 +950,7 @@ dependencies = [
 
 [[package]]
 name = "dialogs"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustforms",
 ]
@@ -2075,7 +2075,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hello"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustforms",
 ]
@@ -3622,7 +3622,7 @@ dependencies = [
 
 [[package]]
 name = "rustforms"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "cosmic-text",
  "rustforms-macros",
@@ -3635,7 +3635,7 @@ dependencies = [
 
 [[package]]
 name = "rustforms-designer"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "eframe",
@@ -3649,7 +3649,7 @@ dependencies = [
 
 [[package]]
 name = "rustforms-macros"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3658,7 +3658,7 @@ dependencies = [
 
 [[package]]
 name = "rustforms-model"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "proc-macro2",
  "serde",
@@ -3668,7 +3668,7 @@ dependencies = [
 
 [[package]]
 name = "rustforms-platform"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "arboard",
  "cosmic-text",
@@ -3710,7 +3710,7 @@ checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
 name = "rustxaml"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "libc",
  "rustforms-platform",
@@ -3725,7 +3725,7 @@ dependencies = [
 
 [[package]]
 name = "rustxaml-macros"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3735,11 +3735,11 @@ dependencies = [
 
 [[package]]
 name = "rustxaml-markup"
-version = "0.12.0"
+version = "0.13.0"
 
 [[package]]
 name = "rustxaml-preview"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.22.1",
  "rustforms-model",
@@ -3751,7 +3751,7 @@ dependencies = [
 
 [[package]]
 name = "rustxaml-render"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "bytemuck",
  "cosmic-text",
@@ -5734,21 +5734,21 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xaml-gallery"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustxaml",
 ]
 
 [[package]]
 name = "xaml-todo"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustxaml",
 ]
 
 [[package]]
 name = "xaml-web"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "rustxaml",
 ]
