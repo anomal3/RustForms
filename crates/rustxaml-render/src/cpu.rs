@@ -588,7 +588,6 @@ fn fill(row: &mut [[u8; 4]], color: &Vec4) {
 }
 
 /// Рисует кадр в `out` целиком или только в `area`; остальное там должно быть от прошлого.
-#[cfg(any(test, not(target_os = "freeos")))]
 pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area: Option<Area>) {
     render_with(encoder, &places(encoder), clear, out, area);
 }
