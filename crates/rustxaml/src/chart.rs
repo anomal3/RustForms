@@ -168,7 +168,7 @@ mod tests {
         let size = (300u32, 200u32);
         let (mut plane, mut shown) = (Plane::new(), vec![[0u8; 4]; 300 * 200]);
         let (mut moved, mut frames) = (0, 0);
-        host.move_charts(0.0, &mut plane, &mut shown, true);
+        host.set_direct_charts(true);
         for step in 0..200u64 {
             let time = step as f64 * 0.25;
             if step % 4 == 0 {

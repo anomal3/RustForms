@@ -796,6 +796,12 @@ impl Host {
         !tree.charts.is_empty() && (tree.charts_fed || time >= tree.next_chart)
     }
 
+    /// Кто рисует окно: `true` - цикл окна сам зовёт [`move_charts`](Self::move_charts).
+    #[doc(hidden)]
+    pub fn set_direct_charts(&mut self, on: bool) {
+        self.tree.borrow_mut().direct_charts = on;
+    }
+
     /// Сдвигает живые графики прямо в готовом кадре: прямоугольники перерисованного. Чего так
     /// не показать (поверх графика лежит карточка), то придёт обычным кадром.
     #[doc(hidden)]
@@ -807,7 +813,6 @@ impl Host {
         rgb: bool,
     ) -> Vec<(u32, u32, u32, u32)> {
         let mut tree = self.tree.borrow_mut();
-        tree.direct_charts = true;
         let mut shown = Vec::new();
         for (old, new) in tree.step_charts(time) {
             match plane.replace(old, &new, target, rgb) {

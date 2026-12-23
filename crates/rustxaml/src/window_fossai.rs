@@ -360,6 +360,7 @@ impl Runtime {
             tree.window = Some(id);
             tree.backdrop = false;
             tree.input.clipboard.connect();
+            tree.direct_charts = true;
             tree.forced_dark = Some(self.desktop.dark);
             tree.input.theme_changed = true;
         }
