@@ -69,6 +69,8 @@ pub(crate) enum State {
     Color([f32; 4]),
     Image(Option<(Rc<str>, Option<Rc<Image>>)>),
     Path(Option<(Rc<str>, Option<Rc<Path>>)>),
+    /// Живой график; пусто, пока его не показали.
+    Chart(Option<Box<crate::chart::Live>>),
 }
 
 impl State {
@@ -82,6 +84,7 @@ impl State {
             _ if ty.is(T::ItemsControl) => State::Items(Vec::new()),
             T::Image => State::Image(None),
             T::Path => State::Path(None),
+            T::Chart => State::Chart(None),
             _ => State::None,
         }
     }

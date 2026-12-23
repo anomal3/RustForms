@@ -11,7 +11,7 @@ use rustforms_platform::{
     fossai::{
         self, BUTTON_MIDDLE, BUTTON_RIGHT, Cursor, WIN_CLOSE, WIN_FOCUS, WIN_KEY, WIN_KEY_NAMED, WIN_KEYUP, WIN_LEAVE,
         WIN_MOD_ALT, WIN_MOD_CTRL, WIN_MODS, WIN_MOVE, WIN_OWNER_CENTER, WIN_OWNER_MODAL, WIN_POINTER, WIN_RELEASE,
-        WIN_RESIZE, WIN_STYLE_RESIZABLE, WIN_WHEEL, WinEvent,
+        WIN_RESIZE, WIN_SHOWN, WIN_STYLE_RESIZABLE, WIN_WHEEL, WinEvent,
     },
     input::{fossai_key, fossai_modifiers},
 };
@@ -47,6 +47,8 @@ struct Stats {
     tick: Duration,
     scene: Duration,
     paint: Duration,
+    /// Сдвиг живых графиков в готовом кадре.
+    charts: Duration,
     frames: u32,
     pixels: u64,
 }
@@ -110,6 +112,8 @@ struct Open {
     /// Стол не принял прошлый кадр: показать окно целиком ещё раз.
     unshown: bool,
     running: bool,
+    /// Окно свёрнуто: ни кадров, ни привязок, только таймеры программы.
+    minimized: bool,
     stats: Stats,
 }
 
@@ -178,6 +182,23 @@ impl Open {
                 self.unshown = true;
             }
         }
+    }
+
+    /// Живые графики едут, пока остальное окно стоит.
+    fn move_charts(&mut self, time: f64) {
+        if !self.host.charts_due(time) {
+            return;
+        }
+        let rgb = fossai::desktop().is_none_or(|d| d.rgb);
+        let started = Instant::now();
+        let moved = self.host.move_charts(time, &mut self.canvas, self.window.pixels(), rgb);
+        for (x, y, w, h) in moved {
+            self.stats.pixels += u64::from(w) * u64::from(h);
+            if !self.window.commit(x, y, w, h) {
+                self.unshown = true;
+            }
+        }
+        self.stats.charts += started.elapsed();
     }
 
     /// Переносит в окно стола то, что изменилось в дереве.
@@ -276,6 +297,10 @@ impl Open {
             }
             WIN_FOCUS if event.code == 0 => host.focus_lost(),
             WIN_FOCUS => host.focus_gained(),
+            WIN_SHOWN => {
+                self.minimized = event.code == 0;
+                host.set_minimized(self.minimized);
+            }
             _ => {}
         }
         false
@@ -354,6 +379,7 @@ impl Runtime {
             mods: 0,
             unshown: true,
             running: false,
+            minimized: false,
             stats: Stats::default(),
         };
         open.sync();
@@ -403,6 +429,10 @@ impl Runtime {
                 open.host.web_event(node, event, text);
             }
             open.host.run_posted();
+            if open.minimized {
+                open.host.tick_minimized(time);
+                continue;
+            }
             let due = open.host.next_wakeup().is_some_and(|t| t <= time);
             if input || open.running || due {
                 let started = Instant::now();
@@ -410,6 +440,7 @@ impl Runtime {
                 open.stats.tick += started.elapsed();
             }
             running |= open.running;
+            open.move_charts(time);
         }
         self.settle()?;
         if self.reported.elapsed() >= BUSY_REPORT {
@@ -417,16 +448,17 @@ impl Runtime {
             self.reported = Instant::now();
             for open in &mut self.windows {
                 let stats = std::mem::take(&mut open.stats);
-                let busy = stats.tick + stats.scene + stats.paint;
+                let busy = stats.tick + stats.scene + stats.paint + stats.charts;
                 if busy.as_secs_f64() > span.as_secs_f64() * BUSY_SHARE {
                     println!(
-                        "rustxaml: '{}' busy {:.0}% of {:.0} s: tick {} ms, scene {} ms, paint {} ms, {} frame(s), {} kpx",
+                        "rustxaml: '{}' busy {:.0}% of {:.0} s: tick {} ms, scene {} ms, paint {} ms, charts {} ms, {} frame(s), {} kpx",
                         open.title,
                         busy.as_secs_f64() * 100.0 / span.as_secs_f64(),
                         span.as_secs_f64(),
                         stats.tick.as_millis(),
                         stats.scene.as_millis(),
                         stats.paint.as_millis(),
+                        stats.charts.as_millis(),
                         stats.frames,
                         stats.pixels / 1000
                     );
@@ -499,6 +531,9 @@ impl Runtime {
             }
         }
         for open in &mut self.windows {
+            if open.minimized {
+                continue;
+            }
             open.sync();
             if open.host.needs_paint() || open.unshown {
                 open.paint();

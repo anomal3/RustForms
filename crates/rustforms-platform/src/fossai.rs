@@ -46,6 +46,8 @@ pub const WIN_FOCUS: u32 = 8;
 pub const WIN_KEYUP: u32 = 9;
 pub const WIN_WHEEL: u32 = 10;
 pub const WIN_MODS: u32 = 11;
+/// Окно свернули (`code` 0) или вернули на экран (`code` 1).
+pub const WIN_SHOWN: u32 = 12;
 pub const WIN_MOD_SHIFT: i32 = 1;
 pub const WIN_MOD_CTRL: i32 = 2;
 pub const WIN_MOD_ALT: i32 = 4;

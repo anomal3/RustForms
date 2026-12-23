@@ -135,6 +135,8 @@ impl Tree {
         }
         if g.widths != widths {
             g.widths = widths;
+            // Ячейки строк измерены под прежние ширины.
+            self.layout_dirty |= self.softly;
         }
     }
 

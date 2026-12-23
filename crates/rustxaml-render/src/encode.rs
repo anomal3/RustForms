@@ -77,6 +77,11 @@ impl Instance {
     }
 }
 
+/// Номер картинки в фигуре: другая картинка на том же месте - другая фигура.
+pub(crate) fn image_mark(image: &Image, level: usize) -> [f32; 4] {
+    [(image.id & 0xFFFF) as f32, ((image.id >> 16) & 0xFF_FFFF) as f32, level as f32, 0.0]
+}
+
 /// Откуда берут точки фигуры подряд идущей группы.
 #[derive(Clone, Debug)]
 pub(crate) enum Texture {
@@ -343,7 +348,7 @@ impl Encoder {
                 base.place[2] = KIND_TEXTURE;
                 base.source = [0.0, 0.0, 1.0, 1.0];
                 base.color = [item.opacity; 4];
-                base.extra = [(image.id & 0xFFFF) as f32, ((image.id >> 16) & 0xFF_FFFF) as f32, level as f32, 0.0];
+                base.extra = image_mark(image, level);
                 self.push(Texture::Image(image.clone(), level), base);
             }
             Shape::Path { path, stroke } => {

@@ -140,6 +140,18 @@ impl Tree {
     /// Раскладывает всё окно.
     pub fn layout(&mut self) {
         let Some(root) = self.root else { return };
+        let soft = std::mem::take(&mut self.soft);
+        if !self.layout_dirty && !soft.is_empty() {
+            self.paint_dirty = true;
+            self.softly = true;
+            for id in soft {
+                self.soft_layout(id);
+            }
+            self.softly = false;
+            if !self.layout_dirty {
+                return;
+            }
+        }
         // Списки узнают высоту строк по ходу и могут попросить ещё один проход.
         for _ in 0..4 {
             self.layout_dirty = false;
@@ -160,6 +172,51 @@ impl Tree {
         }
         self.layout_dirty = false;
         self.paint_dirty = true;
+    }
+
+    /// Содержимое элемента сменилось: измеряет его заново под те же места, что ему давали, и
+    /// поднимается, пока ответы меняются. Первый внешний элемент, который просит столько же,
+    /// заново расставляет своё содержимое - остального окна перемена не касается.
+    fn soft_layout(&mut self, leaf: NodeId) {
+        if self.layout_dirty || !self.exists(leaf) || self.is_hidden(leaf) {
+            return;
+        }
+        let mut id = leaf;
+        loop {
+            // Последняя раскладка его не касалась (невыбранная вкладка): показ разложит.
+            if self[id].pass != self.pass {
+                return;
+            }
+            if self[id].measured.is_empty() {
+                self.layout_dirty = true;
+                return;
+            }
+            let desired = self[id].desired;
+            let old = std::mem::take(&mut self[id].measured);
+            let mut same = true;
+            for (given, wanted) in old {
+                self.again = true;
+                same &= self.measure(id, given) == wanted;
+            }
+            if self.layout_dirty {
+                return;
+            }
+            let parent = self[id].parent.filter(|&q| self.exists(q));
+            if same || parent.is_none() {
+                if same {
+                    self[id].desired = desired;
+                }
+                self.arrange_inside(id);
+                return;
+            }
+            let parent = parent.expect("проверено выше");
+            // Всплывающее ставится рядом с владельцем: это считает полная раскладка.
+            if self[parent].ty == T::Popup {
+                self.layout_dirty = true;
+                return;
+            }
+            id = parent;
+        }
     }
 
     /// Размер, который окно попросило бы под своё содержимое.
@@ -186,6 +243,7 @@ impl Tree {
 
     /// Спрашивает, сколько места нужно элементу вместе с `Margin`.
     pub fn measure(&mut self, id: NodeId, available: Size) -> Size {
+        let again = std::mem::take(&mut self.again);
         if self[id].pass != self.pass {
             self[id].pass = self.pass;
             self[id].measured.clear();
@@ -195,6 +253,12 @@ impl Tree {
             self[id].desired = desired;
             return desired;
         }
+        // Частичная раскладка только повторяет прежние вопросы. Новый - места поменялись
+        // (строка стала выше): их верный порядок знает лишь полная.
+        if self.softly && !again {
+            self.layout_dirty = true;
+        }
+        self[id].stale = true;
         if self.option(id, p::Visibility) == 1 {
             self[id].desired = (0.0, 0.0);
             self[id].measured.push((available, (0.0, 0.0)));
@@ -330,7 +394,7 @@ impl Tree {
                 let natural = self.measure(child, (INF, INF));
                 self.stretched(id, natural, given)
             }
-            T::Popup | T::Rectangle | T::Ellipse => (0.0, 0.0),
+            T::Popup | T::Rectangle | T::Ellipse | T::Chart => (0.0, 0.0),
             _ => {
                 let mut size = (0.0f32, 0.0f32);
                 for child in children {
@@ -397,6 +461,16 @@ impl Tree {
         let wanted = (text, style, limit, spans);
         if let State::Text { layout: Some(layout), key: Some(key), .. } = &self[id].state
             && *key == wanted
+        {
+            return (layout.width, layout.height);
+        }
+        // Строка поместилась целиком и помещается в новое место - это та же раскладка:
+        // место влияет только на многоточие и перенос.
+        if let State::Text { layout: Some(layout), key: Some(key), .. } = &self[id].state
+            && (&key.0, &key.1, &key.3) == (&wanted.0, &wanted.1, &wanted.3)
+            && layout.lines.len() == 1
+            && key.2.is_none_or(|w| layout.width + wanted.1.size * 2.0 < w)
+            && limit.is_none_or(|w| layout.width <= w)
         {
             return (layout.width, layout.height);
         }
@@ -820,6 +894,18 @@ impl Tree {
         if old.width != rect.width {
             self.resized(id, old.width, rect.width);
         }
+        // Место того же размера и ничего внутри не измерялось заново: внутри всё стоит верно.
+        if self.softly && !self[id].stale {
+            self.layout_dirty |= (old.width, old.height) != (rect.width, rect.height);
+            return;
+        }
+        self.arrange_inside(id);
+    }
+
+    /// Расставляет содержимое элемента, место которого уже известно.
+    fn arrange_inside(&mut self, id: NodeId) {
+        self[id].stale = false;
+        let rect = self[id].rect;
         let i = self.insets(id);
         let content = Rect::new(
             i[0],
@@ -1119,5 +1205,101 @@ impl Tree {
         x = x.min(self.size.0 - width).max(0.0);
         y = y.min(self.size.1 - height).max(0.0);
         self.arrange(child, Rect::new(x, y, width, height));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Host, ViewModel, preview::{PreviewOptions, preview}, tree::NodeId};
+
+    #[derive(Default, Clone, ViewModel)]
+    struct Row {
+        name: String,
+        load: String,
+        line: String,
+    }
+
+    #[derive(Default, ViewModel)]
+    struct Model {
+        title: String,
+        side: String,
+        hidden: String,
+        rows: Vec<Row>,
+    }
+
+    const TEXT: &str = r#"<Window Width="700" Height="400" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+      <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="*,Auto" Margin="8">
+        <StackPanel Spacing="4"><TextBlock Text="{Binding Title}" TextWrapping="Wrap"/><Button Content="A"/></StackPanel>
+        <TextBlock Grid.Column="1" Text="{Binding Side}"/>
+        <DataGrid Grid.Row="1" ItemsSource="{Binding Rows}">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="A" Binding="{Binding Name}" Width="120"/>
+            <DataGridTextColumn Header="B" Binding="{Binding Load}" Width="Auto" TextAlignment="Right"/>
+            <DataGridTextColumn Header="C" Binding="{Binding Name}" Width="*"/>
+          </DataGrid.Columns>
+        </DataGrid>
+        <ScrollViewer Grid.Row="1" Grid.Column="1" Width="160"><ItemsControl ItemsSource="{Binding Rows}"><ItemsControl.ItemTemplate><DataTemplate>
+          <Grid ColumnDefinitions="Auto,*"><TextBlock Text="{Binding Load}" TextWrapping="Wrap"/><Border Grid.Column="1" Height="20"><Path Data="{Binding Line}" Fill="Red" Stretch="Fill"/></Border></Grid>
+        </DataTemplate></ItemsControl.ItemTemplate></ItemsControl></ScrollViewer>
+        <TextBlock Grid.Row="2" Text="{Binding Hidden}" Visibility="Collapsed"/>
+      </Grid></Window>"#;
+
+    fn places(host: &Host) -> Vec<(NodeId, [f32; 6])> {
+        let tree = host.tree.borrow();
+        let root = tree.root.unwrap();
+        tree.subtree(root)
+            .into_iter()
+            .filter(|&n| !tree.is_hidden(n))
+            .map(|n| (n, [tree[n].rect.x, tree[n].rect.y, tree[n].rect.width, tree[n].rect.height, tree[n].desired.0, tree[n].desired.1]))
+            .collect()
+    }
+
+    /// Частичная раскладка обязана дать те же места, что и полная.
+    #[test]
+    fn soft_layout_equals_the_full_one() {
+        let words = ["", "1 %", "12,5 %", "очень длинное название строки", "WWWWWWWWWWWW", "два\nабзаца"];
+        let mut seed = 7u32;
+        let mut next = move |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n
+        };
+        // Все строки на экране: высота невидимых - догадка, она меняется и от полной раскладки.
+        let rows = (0..8).map(|i| Row { name: format!("строка {i}"), load: "0 %".into(), line: "M0,0 L1,1 L0,1 Z".into() }).collect();
+        let model = Model { rows, ..Default::default() };
+        let options = PreviewOptions { model: Some(Box::new(model)), ..Default::default() };
+        let mut preview = match preview("w.xaml", |p| (p == "w.xaml").then(|| TEXT.to_owned()), options) {
+            Ok(p) => p,
+            Err(e) => panic!("{e:?}"),
+        };
+        let host = &mut preview.host;
+        let mut soft = 0;
+        for step in 0..200 {
+            for _ in 0..=next(3) {
+                let word = words[next(words.len())].to_owned();
+                let row = next(8);
+                host.edit_model(|m| {
+                    use crate::data::Seg;
+                    let field = |n: &str| Seg::Field(n.into());
+                    let path = match step % 6 {
+                        0 => vec![field("title")],
+                        1 => vec![field("side")],
+                        2 => vec![field("hidden")],
+                        3 => vec![field("rows"), Seg::Index(row), field("name")],
+                        _ => vec![field("rows"), Seg::Index(row), field("load")],
+                    };
+                    assert!(m.set(&path, word.into()));
+                });
+            }
+            let before = host.tree.borrow().pass;
+            host.settle();
+            soft += usize::from(host.tree.borrow().pass == before);
+            let partial = places(host);
+            host.tree.borrow_mut().layout_dirty = true;
+            host.settle();
+            for (a, b) in partial.iter().zip(places(host)) {
+                assert_eq!(*a, b, "шаг {step}, {:?}", host.tree.borrow()[a.0].ty);
+            }
+        }
+        assert!(soft > 100, "частичных раскладок {soft} из 200");
     }
 }

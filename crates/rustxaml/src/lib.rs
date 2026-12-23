@@ -5,6 +5,7 @@ extern crate self as rustxaml;
 
 mod app;
 mod binding;
+mod chart;
 mod composite;
 mod controls;
 pub mod data;

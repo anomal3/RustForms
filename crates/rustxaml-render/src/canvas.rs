@@ -7,7 +7,10 @@ use softbuffer::Surface;
 #[cfg(not(target_os = "freeos"))]
 use winit::window::Window;
 
-use crate::{Bitmap, Color, Scene, TextEngine, cpu, encode::{Encoder, Instance}};
+use crate::{
+    Bitmap, Color, Image, Scene, TextEngine, cpu,
+    encode::{Encoder, Instance, KIND_TEXTURE, Texture, image_mark},
+};
 
 #[derive(Clone, Debug)]
 pub struct CanvasError(pub(crate) String);
@@ -179,24 +182,24 @@ impl Canvas {
     }
 }
 
-/// FossAi: содержимое окна стола. Кадр рисует процессор прямо в поверхность окна, и
-/// только то, что изменилось с прошлого кадра.
 #[cfg(target_os = "freeos")]
-pub struct Canvas {
+pub type Canvas = Plane;
+
+/// Содержимое окна стола FossAi (и окна в памяти для проверок): кадр рисует процессор
+/// прямо в поверхность окна, и только то, что изменилось с прошлого кадра.
+pub struct Plane {
     encoder: Encoder,
     frame: Bitmap,
     last: Option<Last>,
 }
 
-#[cfg(target_os = "freeos")]
-impl Default for Canvas {
+impl Default for Plane {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(target_os = "freeos")]
-impl Canvas {
+impl Plane {
     pub fn new() -> Self {
         Self { encoder: Encoder::new(), frame: Bitmap { width: 0, height: 0, data: Vec::new() }, last: None }
     }
@@ -249,36 +252,97 @@ impl Canvas {
         };
         (self.frame.width, self.frame.height) = (width, height);
         let back = premultiplied(Color { a: 255, ..clear });
+        let places = cpu::places(encoder);
         let areas = match damaged {
             Some(areas) => {
                 for area in &areas {
-                    cpu::render(encoder, back, &mut self.frame, Some(*area));
+                    cpu::render_with(encoder, &places, back, &mut self.frame, Some(*area));
                 }
                 areas
             }
             None => {
-                cpu::render(encoder, back, &mut self.frame, None);
+                cpu::render_with(encoder, &places, back, &mut self.frame, None);
                 vec![cpu::Area { left: 0, top: 0, right: width as usize, bottom: height as usize }]
             }
         };
         self.last = Some((encoder.instances.clone(), encoder.ramps.clone(), key.0, key.1));
-        let row = width as usize;
-        let source = self.frame.data.as_chunks::<4>().0;
         let mut shown = Vec::new();
         for a in areas {
             let (left, top, right, bottom) = (a.left, a.top, a.right.min(width as usize), a.bottom.min(height as usize));
             if right <= left || bottom <= top {
                 continue;
             }
-            for y in top..bottom {
-                let (from, to) = (y * row + left, y * row + right);
-                for (out, p) in target[from..to].iter_mut().zip(&source[from..to]) {
-                    *out = if rgb { [p[0], p[1], p[2], 255] } else { [p[2], p[1], p[0], 255] };
-                }
-            }
+            self.show((left, top, right, bottom), target, rgb);
             shown.push((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32));
         }
         shown
+    }
+
+    /// Переносит часть кадра в окно.
+    fn show(&self, (left, top, right, bottom): (usize, usize, usize, usize), target: &mut [[u8; 4]], rgb: bool) {
+        let row = self.frame.width as usize;
+        let source = self.frame.data.as_chunks::<4>().0;
+        for y in top..bottom {
+            let (from, to) = (y * row + left, y * row + right);
+            for (out, p) in target[from..to].iter_mut().zip(&source[from..to]) {
+                // Целыми словами, без ветвления на точку: так цикл идёт по несколько точек сразу.
+                let v = u32::from_le_bytes(*p) | 0xFF00_0000;
+                let v = if rgb { v } else { v & 0xFF00_FF00 | (v >> 16) & 0xFF | (v & 0xFF) << 16 };
+                *out = v.to_le_bytes();
+            }
+        }
+    }
+
+    /// Меняет в готовом кадре одну картинку (график сдвинулся), не собирая кадр заново.
+    /// `None` - так нельзя: её нет в кадре, поверх неё что-то лежит или она не точка в точку;
+    /// тогда нужен обычный [`draw_into`](Self::draw_into).
+    pub fn replace(
+        &mut self,
+        old: u64,
+        new: &std::rc::Rc<Image>,
+        target: &mut [[u8; 4]],
+        rgb: bool,
+    ) -> Option<(u32, u32, u32, u32)> {
+        let (width, height) = (self.frame.width as usize, self.frame.height as usize);
+        let last = self.last.as_mut()?;
+        if target.len() < width * height || last.0.len() != self.encoder.instances.len() {
+            return None;
+        }
+        let (n, batch) = self.encoder.batches.iter().enumerate().find_map(|(n, b)| match &b.texture {
+            Texture::Image(image, 0) if image.id() == old => Some((n, b.range.clone())),
+            _ => None,
+        })?;
+        let mark = |it: &Instance| it.place[2] == KIND_TEXTURE;
+        let at = (batch.start as usize..batch.end as usize).find(|&i| mark(&self.encoder.instances[i]))?;
+        let it = self.encoder.instances[at];
+        let size = new.size();
+        let (x, y) = cpu::exact_copy(&it, size.0 as usize, size.1 as usize).filter(|_| new.opaque)?;
+        let seen = it.bounds();
+        let [x0, y0, x1, y1] = seen.map(|v| v.max(0.0) as usize);
+        let window = [x0, y0, x1.min(width), y1.min(height)];
+        let [left, top, right, bottom] = cpu::overlap((x, y), (size.0 as usize, size.1 as usize), window);
+        let covered = self.encoder.instances[at + 1..].iter().any(|other| {
+            let b = other.bounds();
+            b[0] < right as f32 && b[2] > left as f32 && b[1] < bottom as f32 && b[3] > top as f32
+        });
+        if covered {
+            return None;
+        }
+        let extra = image_mark(new, 0);
+        self.encoder.instances[at].extra = extra;
+        last.0[at].extra = extra;
+        self.encoder.batches[n].texture = Texture::Image(new.clone(), 0);
+        if left >= right || top >= bottom {
+            return Some((0, 0, 0, 0));
+        }
+        let frame = self.frame.data.as_chunks_mut::<4>().0;
+        let source = new.points().as_chunks::<4>().0;
+        for line in top..bottom {
+            let from = ((line as isize - y) * size.0 as isize + left as isize - x) as usize;
+            frame[line * width + left..line * width + right].copy_from_slice(&source[from..from + right - left]);
+        }
+        self.show((left, top, right, bottom), target, rgb);
+        Some((left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
     }
 }
 

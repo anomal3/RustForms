@@ -215,6 +215,11 @@ impl Host {
             .expect("окно другого типа")
     }
 
+    #[cfg(test)]
+    pub(crate) fn edit_model(&mut self, change: impl FnOnce(&mut dyn Bindable)) {
+        change(self.components[0].as_mut().and_then(|c| c.model_mut()).expect("окно с моделью"));
+    }
+
     pub(crate) fn window_any(&mut self) -> Option<&mut dyn Any> {
         self.components[0].as_mut().map(|c| c.as_any_mut())
     }
@@ -334,14 +339,43 @@ impl Host {
             self.reload_if_changed();
         }
         self.settle();
+        let mut tree = self.tree.borrow_mut();
+        if !tree.direct_charts && !tree.step_charts(time).is_empty() {
+            tree.paint_dirty = true;
+        }
         running
+    }
+
+    /// Окно свернули или вернули. Вернувшееся сразу обновляет то, что делает по таймерам.
+    #[doc(hidden)]
+    pub fn set_minimized(&mut self, minimized: bool) {
+        let mut tree = self.tree.borrow_mut();
+        tree.minimized = minimized;
+        if !minimized {
+            let time = tree.time;
+            tree.timers.iter_mut().filter(|t| t.every.is_some()).for_each(|t| t.next = t.next.min(time));
+        }
+    }
+
+    /// Время свёрнутого окна: только таймеры, без привязок, раскладки и кадра.
+    #[doc(hidden)]
+    pub fn tick_minimized(&mut self, time: f64) {
+        let due = {
+            let mut tree = self.tree.borrow_mut();
+            tree.time = time;
+            tree.timers.iter().any(|t| t.next <= time)
+        };
+        if due {
+            self.run_timers(time);
+        }
     }
 
     pub fn next_wakeup(&self) -> Option<f64> {
         let tree = self.tree.borrow();
         let timers = tree.timers.iter().map(|t| t.next);
         let reload = self.source.is_some().then_some(self.checked_at + 0.35);
-        tree.next_wakeup().into_iter().chain(timers).chain(reload).min_by(f64::total_cmp)
+        let charts = if tree.direct_charts { None } else { tree.chart_wakeup() };
+        tree.next_wakeup().into_iter().chain(timers).chain(reload).chain(charts).min_by(f64::total_cmp)
     }
 
     fn run_timers(&mut self, time: f64) {
@@ -414,7 +448,7 @@ impl Host {
                     crate::theme::choose(&mut tree);
                     changed = true;
                 }
-                if tree.layout_dirty {
+                if tree.layout_dirty || !tree.soft.is_empty() {
                     tree.layout();
                     changed = true;
                 }
@@ -753,6 +787,50 @@ impl Host {
 
     pub(crate) fn scene(&mut self) -> Scene {
         self.tree.borrow_mut().paint()
+    }
+
+    /// Пора ли звать [`move_charts`](Self::move_charts).
+    #[doc(hidden)]
+    pub fn charts_due(&self, time: f64) -> bool {
+        let tree = self.tree.borrow();
+        !tree.charts.is_empty() && (tree.charts_fed || time >= tree.next_chart)
+    }
+
+    /// Сдвигает живые графики прямо в готовом кадре: прямоугольники перерисованного. Чего так
+    /// не показать (поверх графика лежит карточка), то придёт обычным кадром.
+    #[doc(hidden)]
+    pub fn move_charts(
+        &mut self,
+        time: f64,
+        plane: &mut rustxaml_render::Plane,
+        target: &mut [[u8; 4]],
+        rgb: bool,
+    ) -> Vec<(u32, u32, u32, u32)> {
+        let mut tree = self.tree.borrow_mut();
+        tree.direct_charts = true;
+        let mut shown = Vec::new();
+        for (old, new) in tree.step_charts(time) {
+            match plane.replace(old, &new, target, rgb) {
+                Some(area) if area.2 > 0 => shown.push(area),
+                Some(_) => {}
+                None => tree.paint_dirty = true,
+            }
+        }
+        shown
+    }
+
+    /// Рисует изменившееся в `target`, как цикл окон FossAi: прямоугольники перерисованного.
+    #[doc(hidden)]
+    pub fn draw_into(
+        &mut self,
+        plane: &mut rustxaml_render::Plane,
+        size: (u32, u32),
+        target: &mut [[u8; 4]],
+        rgb: bool,
+    ) -> Vec<(u32, u32, u32, u32)> {
+        let scene = self.scene();
+        let scale = self.tree.borrow().scale;
+        plane.draw_into(&scene, Color::WHITE, &mut engine().borrow_mut(), scale, size, target, rgb)
     }
 
     /// Рисует окно в память.

@@ -11,6 +11,8 @@ pub struct TextEngine {
     pub(crate) cache: SwashCache,
     /// Шрифт интерфейса этой системы.
     default_family: String,
+    /// Найденные семейства: перебор всех шрифтов на каждую строку текста дорог.
+    families: std::collections::HashMap<String, String>,
 }
 
 /// Первый установленный из списка становится шрифтом интерфейса.
@@ -114,15 +116,25 @@ impl TextEngine {
         };
         let default_family =
             UI_FONTS.iter().find(|n| installed(n)).map(|n| (*n).to_owned()).unwrap_or_default();
-        Self { fonts, cache: SwashCache::new(), default_family }
+        Self { fonts, cache: SwashCache::new(), default_family, families: Default::default() }
     }
 
     /// Добавляет шрифт из файла (`.ttf`, `.otf`), например вложенного в программу.
     pub fn add_font(&mut self, data: Vec<u8>) {
         self.fonts.db_mut().load_font_data(data);
+        self.families.clear();
     }
 
-    fn family(&self, wanted: &str) -> String {
+    fn family(&mut self, wanted: &str) -> String {
+        if let Some(known) = self.families.get(wanted) {
+            return known.clone();
+        }
+        let found = self.find_family(wanted);
+        self.families.insert(wanted.to_owned(), found.clone());
+        found
+    }
+
+    fn find_family(&self, wanted: &str) -> String {
         wanted
             .split(',')
             .map(str::trim)

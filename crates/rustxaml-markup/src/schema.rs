@@ -165,6 +165,7 @@ types! {
     Rectangle: Some(T::Shape), None, true, "Прямоугольник.";
     Ellipse: Some(T::Shape), None, true, "Эллипс.";
     Path: Some(T::Shape), None, true, "Контур, например значок.";
+    Chart: Some(T::Shape), None, true, "Живой график: новые значения приходят справа, прежние уезжают влево. Фон непрозрачный.";
     ContentPresenter: Some(T::FrameworkElement), Some(p::Content), true, "Место для Content внутри шаблона.";
     ItemsPresenter: Some(T::FrameworkElement), None, true, "Место для строк списка внутри шаблона.";
     TextPresenter: Some(T::FrameworkElement), None, true, "Место для вводимого текста внутри шаблона TextBox.";
@@ -293,7 +294,15 @@ props! {
 
     Children "Children" false: Kind::Children, "", "L", [Panel], "Вложенные элементы.";
     Child "Child" false: Kind::Object, "", "L", [Border Popup Viewbox], "Вложенный элемент.";
-    Background "Background" false: Kind::Brush, "", "R", [Panel Border Control ContentPresenter TextPresenter], "Фон.";
+    Background "Background" false: Kind::Brush, "", "R", [Panel Border Control ContentPresenter TextPresenter Chart], "Фон.";
+    ChartValues "Values" false: Kind::Text, "", "", [Chart], "Последние значения через пробел, самое новое в конце.";
+    ChartCount "Count" false: Kind::Number, "0", "", [Chart], "Сколько значений пришло всего: по нему видно, на сколько сдвинуться.";
+    ChartPoints "Points" false: Kind::Number, "60", "R", [Chart], "Сколько значений помещается по ширине.";
+    ChartTop "Top" false: Kind::Number, "100", "", [Chart], "Значение у верхнего края.";
+    ChartPeriod "Period" false: Kind::Number, "0", "", [Chart], "Секунд между значениями: график едет плавно. 0 - сдвигается с новым значением.";
+    ChartGridBrush "GridBrush" false: Kind::Brush, "", "R", [Chart], "Цвет сетки.";
+    ChartGridRows "GridRows" false: Kind::Number, "0", "R", [Chart], "На сколько частей делят высоту линии сетки.";
+    ChartGridEvery "GridEvery" false: Kind::Number, "0", "R", [Chart], "Через сколько значений стоят вертикальные линии.";
     BorderBrush "BorderBrush" false: Kind::Brush, "", "R", [Panel Border Control ContentPresenter], "Цвет рамки.";
     BorderThickness "BorderThickness" false: Kind::Thickness, "0", "L", [Panel Border Control ContentPresenter], "Толщина рамки.";
     CornerRadius "CornerRadius" false: Kind::CornerRadius, "0", "R", [Panel Border Control ContentPresenter Image], "Скругление углов.";

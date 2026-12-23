@@ -131,6 +131,8 @@ pub(crate) struct Node {
     /// Измерения этого прохода: сколько давали и сколько попросил.
     pub measured: Vec<((f32, f32), (f32, f32))>,
     pub pass: u64,
+    /// Измерен заново, но ещё не расставлен: содержимое расставляется, даже если место прежнее.
+    pub stale: bool,
     /// Номер строки на экране → номер в данных: после сортировки или отбора.
     pub order: Option<Vec<usize>>,
     /// Выбранные строки, если их может быть несколько.
@@ -214,7 +216,22 @@ pub(crate) struct Tree {
     /// Секунды от запуска.
     pub time: f64,
     pub layout_dirty: bool,
+    /// Тексты, контуры и картинки, у которых сменилось только содержимое: раскладка идёт от них вверх,
+    /// пока размер меняется, а не по всему окну (см. `Tree::soft_layout`).
+    pub soft: Vec<NodeId>,
+    /// Идёт такая частичная раскладка.
+    pub softly: bool,
+    /// Следующий `measure` - повтор прежнего вопроса самой частичной раскладкой.
+    pub again: bool,
     pub paint_dirty: bool,
+    /// Живые графики окна.
+    pub charts: Vec<NodeId>,
+    /// Графикам пришли новые значения.
+    pub charts_fed: bool,
+    /// Когда сдвинуть графики в следующий раз.
+    pub next_chart: f64,
+    /// Сдвинутые графики цикл окна переносит в кадр сам, без сборки кадра.
+    pub direct_charts: bool,
     pub pass: u64,
     /// Идёт создание элементов: переходы и события не нужны.
     pub loading: u32,
@@ -242,6 +259,8 @@ pub(crate) struct Tree {
     /// Номер окна для [`crate::Dispatcher`].
     pub key: usize,
     pub window: Option<crate::window::Native>,
+    /// Окно свёрнуто: его никто не видит.
+    pub minimized: bool,
     pub requests: Vec<crate::window_handle::Request>,
     /// Просьбы к страницам `WebView` и `MediaElement`.
     pub web_calls: Vec<(NodeId, crate::web::WebCall)>,
@@ -330,7 +349,14 @@ impl Tree {
             scale: 1.0,
             time: 0.0,
             layout_dirty: true,
+            soft: Vec::new(),
+            softly: false,
+            again: false,
             paint_dirty: true,
+            charts: Vec::new(),
+            charts_fed: false,
+            next_chart: 0.0,
+            direct_charts: false,
             pass: 0,
             loading: 0,
             from_model: false,
@@ -347,6 +373,7 @@ impl Tree {
             folder: None,
             key: 0,
             window: None,
+            minimized: false,
             requests: Vec::new(),
             web_calls: Vec::new(),
             timers: Vec::new(),
@@ -397,13 +424,14 @@ impl Tree {
             rect: Rect::default(),
             measured: Vec::new(),
             pass: 0,
+            stale: true,
             order: None,
             selected: Vec::new(),
             anchor: 0,
             state: State::for_type(ty),
         });
         self.layout_dirty = true;
-        match self.free.pop() {
+        let id = match self.free.pop() {
             Some(index) => {
                 let entry = &mut self.entries[index as usize];
                 entry.generation += 1;
@@ -414,7 +442,11 @@ impl Tree {
                 self.entries.push(Entry { generation: 0, node: Some(node) });
                 NodeId { index: self.entries.len() as u32 - 1, generation: 0 }
             }
+        };
+        if ty == T::Chart {
+            self.charts.push(id);
         }
+        id
     }
 
     pub fn destroy(&mut self, id: NodeId) {
@@ -512,6 +544,7 @@ impl Tree {
         self.names.values_mut().for_each(fix);
         self.binds.iter_mut().for_each(|b| fix(&mut b.node));
         self.popups.iter_mut().for_each(fix);
+        self.charts.iter_mut().for_each(fix);
         self.unloaded.iter_mut().for_each(fix);
         self.new_components.iter_mut().for_each(|c| fix(&mut c.node));
         // События создания относятся к номерам до сдвига.
@@ -666,15 +699,38 @@ impl Tree {
         self.react(id, prop, &old, &new);
     }
 
-    fn mark(&mut self, prop: Prop) {
+    fn mark(&mut self, id: NodeId, prop: Prop) {
+        // Сменились буквы, линия или картинка - остальные свойства те же: полная раскладка не нужна,
+        // а у невидимого (закрытая страница) не нужны ни она, ни кадр - показ разложит всё.
+        let ty = self[id].ty;
+        // Новое значение графика сдвигает готовую картинку: см. `step_charts`.
+        if ty == T::Chart && matches!(prop, p::ChartValues | p::ChartCount | p::ChartTop | p::ChartPeriod) {
+            self.charts_fed = true;
+            return;
+        }
+        let content = (prop == p::Text && ty == T::TextBlock && self[id].children.is_empty())
+            || (prop == p::Data && ty == T::Path)
+            || (prop == p::Source && ty == T::Image);
+        if content && self[id].ready && self.loading == 0 {
+            if !self.is_hidden(id) {
+                self.paint_dirty = true;
+                self.soft.push(id);
+            }
+            return;
+        }
         self.paint_dirty = true;
         if PROPS.get(prop as usize).is_none_or(|d| d.affects_layout()) {
             self.layout_dirty = true;
         }
     }
 
+    /// Скрыт ли элемент сам или вместе с внешним.
+    pub(crate) fn is_hidden(&self, id: NodeId) -> bool {
+        self.ancestors(id).any(|n| self.is_set(n, p::Visibility) && self.option(n, p::Visibility) == 1)
+    }
+
     fn react(&mut self, id: NodeId, prop: Prop, old: &Value, new: &Value) {
-        self.mark(prop);
+        self.mark(id, prop);
         if self[id].ready {
             self.behave(id, prop, old, new);
         }
@@ -723,8 +779,8 @@ impl Tree {
                 true
             });
         }
-        for (_, prop) in changed {
-            self.mark(prop);
+        for (id, prop) in changed {
+            self.mark(id, prop);
         }
         running
     }
@@ -1199,6 +1255,10 @@ impl Tree {
 
     /// Готовит картинку из ресурсов программы или файла.
     pub fn load_image(&mut self, from: Option<&str>, path: &str) -> Option<Rc<Image>> {
+        // Картинка, которую дала сама программа.
+        if let Some(image) = self.images.get(path) {
+            return image.clone();
+        }
         let full = from.map_or_else(|| path.to_owned(), |f| rustxaml_markup::document::join(f, path));
         if let Some(image) = self.images.get(&full) {
             return image.clone();
@@ -1210,6 +1270,11 @@ impl Tree {
         let image = bytes.and_then(|b| Image::decode(&b).ok()).map(Rc::new);
         self.images.insert(full, image.clone());
         image
+    }
+
+    /// Картинка под именем: `Source` с этим именем покажет её.
+    pub fn add_image(&mut self, name: &str, image: Rc<Image>) {
+        self.images.insert(name.to_owned(), Some(image));
     }
 
     /// Убирает всё, что построил шаблон.

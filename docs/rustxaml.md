@@ -99,7 +99,7 @@ impl TodoModel {
 **Контролы:** `TextBlock`, `Button`, `RepeatButton`, `ToggleButton`, `HyperlinkButton`,
 `TextBox`, `PasswordBox`, `CheckBox`, `RadioButton`, `ToggleSwitch`, `Slider`, `ProgressBar`,
 `ProgressRing`, `ComboBox`, `ListBox`, `ItemsControl`, `Image` (PNG и JPEG), `ToolTip`, `Popup`,
-`Rectangle`, `Ellipse`, `Path`, `TabControl`, `Menu`, `ContextMenu`, `TreeView`, `DataGrid`,
+`Rectangle`, `Ellipse`, `Path`, `Chart`, `TabControl`, `Menu`, `ContextMenu`, `TreeView`, `DataGrid`,
 `NumberBox`, `DatePicker`, `TimePicker`, `Calendar`, `ColorPicker`, `AutoSuggestBox`, `RichTextBox`,
 `NavigationView`, `ToolBar`, `StatusBar`, `InfoBar`, `ContentDialog`, `WebView`, `MediaElement`.
 Длинные списки и таблицы создают только видимые строки.
@@ -114,6 +114,16 @@ impl TodoModel {
   <BrushTransition Property="Background" Duration="0:0:0.1"/>
 </Border.Transitions>
 ```
+
+Живой график едет влево, пока приходят значения; за сдвиг платит только дорисованный край:
+
+```xml
+<Chart Values="{Binding Load}" Count="{Binding Samples}" Top="100" Points="120" Period="1"
+       Fill="#404C9AE6" Stroke="#4C9AE6" GridBrush="Gray" GridRows="4" GridEvery="20" Background="White"/>
+```
+
+`Values` — последние значения через пробел (на одно-два больше, чем `Points`), `Count` — сколько
+их пришло всего. `Period` — секунд между значениями, 0 — без плавности. Фон — сплошной.
 
 Имена цветов и стилей темы — как в WinUI 3: `AccentButtonStyle`, `TitleTextBlockStyle`,
 `CardBackgroundFillColorDefaultBrush`, `TextFillColorSecondaryBrush`. Акцентный цвет в Windows
@@ -264,6 +274,8 @@ pub struct Card {}
 | `self.window.show(Other::load())` | Ещё одно окно |
 | `self.window.show_dialog(Other::load(), \|me: &mut MainWindow, dialog, ok\| …)` | Диалог; согласие — `self.window.accept()` |
 | `self.window.every(Duration::from_millis(30), \|me: &mut MainWindow\| …)` | Таймер; `after` — один раз |
+| `self.window.add_image("имя", image)` | Картинка из памяти: её показывает `Source` с этим именем |
+| `self.window.is_minimized()` | Окно свёрнуто (FossAi): данные можно не готовить |
 | `self.window.dispatcher().post(\|me: &mut MainWindow\| …)` | Работа из другого потока |
 
 ## Живой просмотр

@@ -74,6 +74,7 @@ impl Tree {
             T::Image => self.paint_image(id, area, scene),
             T::Rectangle | T::Ellipse => self.paint_shape(id, area, scene),
             T::Path => self.paint_path(id, area, scene),
+            T::Chart => self.paint_chart(id, area, scene),
             T::ProgressRing => self.paint_ring(id, area, scene),
             T::ColorSpectrum => self.paint_colors(id, area, scene),
             T::Viewbox => {

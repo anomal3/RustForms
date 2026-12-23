@@ -93,6 +93,20 @@ impl Window {
         self.0.write(p::Title, title.into().into());
     }
 
+    /// Свёрнуто ли окно: считать и показывать данные незачем, его никто не видит. Сообщает
+    /// только стол FossAi. Вернувшемуся окну его таймеры срабатывают сразу.
+    pub fn is_minimized(&self) -> bool {
+        self.0.tree.as_ref().is_some_and(|t| t.borrow().minimized)
+    }
+
+    /// Даёт картинке имя: `<Image Source="имя"/>` или привязка с этим текстом покажет её.
+    /// Для картинок, которых нет файлами, - например значков программ от системы.
+    pub fn add_image(&self, name: &str, image: rustxaml_render::Image) {
+        if let Some(tree) = &self.0.tree {
+            tree.borrow_mut().add_image(name, Rc::new(image));
+        }
+    }
+
     pub fn set_theme(&self, theme: Theme) {
         self.0.write(p::RequestedTheme, Value::Enum(theme as u8));
     }

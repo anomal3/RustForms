@@ -5,6 +5,7 @@
 //! обоих одни и те же, поэтому результат совпадает.
 
 mod canvas;
+mod chart;
 mod cpu;
 mod encode;
 #[cfg(feature = "gpu")]
@@ -14,7 +15,8 @@ mod path;
 mod scene;
 mod text;
 
-pub use canvas::{Backend, Canvas, CanvasError, render_offscreen};
+pub use canvas::{Backend, Canvas, CanvasError, Plane, render_offscreen};
+pub use chart::{Chart, ChartStyle};
 pub use image::Image;
 pub use path::{Path, PathError};
 pub use rustforms_platform::geometry::{Color, Point, Rect};

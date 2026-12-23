@@ -151,7 +151,7 @@ impl Tree {
         }
         // Прозрачная панель мышь не задерживает, контрол — всегда.
         let solid = match node.ty {
-            T::TextBlock | T::Image | T::Path | T::Rectangle | T::Ellipse | T::TextPresenter | T::ColorSpectrum => true,
+            T::TextBlock | T::Image | T::Path | T::Rectangle | T::Ellipse | T::Chart | T::TextPresenter | T::ColorSpectrum => true,
             T::ScrollViewer | T::ItemsPresenter => true,
             T::ContentDialog => false, // виден только в Popup
             ty if ty.is(T::Control) => true,

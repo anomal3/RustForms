@@ -9,6 +9,8 @@ struct Pixels<'a> {
     data: &'a [u8],
     width: usize,
     height: usize,
+    /// Прозрачных точек нет.
+    opaque: bool,
 }
 
 type Vec4 = [f32; 4];
@@ -92,6 +94,8 @@ fn blend(target: &mut [u8; 4], color: &Vec4, alpha: f32) {
 
 struct Frame<'a> {
     instances: &'a [Instance],
+    /// Место каждой фигуры на экране.
+    bounds: &'a [[f32; 4]],
     /// Фигуры группы и её текстура.
     groups: Vec<(std::ops::Range<usize>, Pixels<'a>)>,
     ramps: &'a [[u8; 4]],
@@ -204,14 +208,20 @@ impl Frame<'_> {
     /// Рисует все фигуры в полосу, которая начинается со строки `top`.
     fn band(&self, top: usize, rows: &mut [[u8; 4]]) {
         let height = rows.len() / self.width;
+        let (first, last) = (top.max(self.area.top) as f32, (top + height).min(self.area.bottom) as f32);
+        let (left, right) = (self.area.left as f32, self.area.right as f32);
         for (range, pixels) in &self.groups {
-            for it in &self.instances[range.clone()] {
-                self.draw(it, pixels, top, height, rows);
+            for n in range.clone() {
+                // Почти все фигуры окна лежат мимо перерисовываемой части.
+                let b = &self.bounds[n];
+                if b[0] < right && b[2] > left && b[1] < last && b[3] > first {
+                    self.draw(&self.instances[n], b, pixels, top, height, rows);
+                }
             }
         }
     }
 
-    fn draw(&self, it: &Instance, pixels: &Pixels, top: usize, height: usize, rows: &mut [[u8; 4]]) {
+    fn draw(&self, it: &Instance, bounds: &[f32; 4], pixels: &Pixels, top: usize, height: usize, rows: &mut [[u8; 4]]) {
         let kind = it.place[2];
         let unit = it.place[3];
         let to = Transform {
@@ -224,13 +234,43 @@ impl Frame<'_> {
         };
         let Some(back) = to.invert() else { return };
         let r = &it.rect;
-        let bounds = it.bounds();
         let left = (bounds[0].max(0.0).floor() as usize).max(self.area.left);
         let right = (bounds[2].ceil().max(0.0) as usize).min(self.area.right);
         let first = (bounds[1].max(0.0).floor() as usize).max(top).max(self.area.top);
         let last =
             (bounds[3].ceil().max(0.0) as usize).min(top + height).min(self.area.bottom);
         if left >= right || first >= last {
+            return;
+        }
+        // Край фигуры лежит ровно между точками (почти всё окно): запас в точку вокруг
+        // неё для сглаживания не нужен - там фигуры нет.
+        let device = to.bounds(Rect::new(r[0], r[1], r[2], r[3]));
+        let edges = [device.x, device.y, device.x + device.width, device.y + device.height];
+        let sharp = kind != KIND_SHADOW && to.is_axis_aligned() && edges.iter().all(|e| (e - e.round()).abs() < 1e-3);
+        let [left, first, right, last] = if sharp {
+            let [x0, y0, x1, y1] = edges.map(|e| e.round().max(0.0) as usize);
+            [left.max(x0), first.max(y0), right.min(x1), last.min(y1)]
+        } else {
+            [left, first, right, last]
+        };
+        if left >= right || first >= last {
+            return;
+        }
+
+        // Непрозрачная картинка точка в точку (график) - строки копируются как есть.
+        if pixels.opaque
+            && let Some(at) = exact_copy(it, pixels.width, pixels.height)
+        {
+            let [left, first, right, last] = overlap(at, (pixels.width, pixels.height), [left, first, right, last]);
+            if left >= right {
+                return;
+            }
+            for y in first..last {
+                let from = ((y as isize - at.1) * pixels.width as isize + left as isize - at.0) as usize * 4;
+                let from = pixels.data[from..from + (right - left) * 4].as_chunks::<4>().0;
+                let row = (y - top) * self.width;
+                rows[row + left..row + right].copy_from_slice(from);
+            }
             return;
         }
 
@@ -244,7 +284,6 @@ impl Frame<'_> {
             && inner.is_some()
             && to.is_axis_aligned();
         let round = it.radii.iter().copied().fold(0.0, f32::max);
-        let device = to.bounds(Rect::new(r[0], r[1], r[2], r[3]));
         let open = inner.unwrap_or([0.0; 4]);
         let solid = {
             let x0 = (device.x - 0.01).ceil().max((open[0] - 0.5).ceil()).max(left as f32) as usize;
@@ -262,12 +301,19 @@ impl Frame<'_> {
             None
         };
 
+        let hollow = if kind == KIND_BORDER && to.is_axis_aligned() { hollow(it, &to) } else { None };
+
         for y in first..last {
             let row = (y - top) * self.width;
             let row = &mut rows[row..row + self.width];
             let py = y as f32 + 0.5;
+            let empty = hollow.as_ref().map_or((0, 0), |h| h.row(py));
             let mut x = left;
             while x < right {
+                if x >= empty.0 && x < empty.1 {
+                    x = empty.1;
+                    continue;
+                }
                 if plain
                     && x == solid.0
                     && y as f32 >= solid_top + corner
@@ -357,6 +403,43 @@ impl Frame<'_> {
     }
 }
 
+/// Пустая середина рамки: там её точек нет, и считать их не нужно. У таблицы и карточки
+/// это почти всё окно.
+struct Hollow {
+    /// Внутренний край рамки: слева, сверху, справа, снизу.
+    inner: [f32; 4],
+    /// Наибольшее скругление его углов.
+    corner: f32,
+}
+
+fn hollow(it: &Instance, to: &Transform) -> Option<Hollow> {
+    let [l, t, r, b] = it.extra;
+    let inner = Rect::new(it.rect[0] + l, it.rect[1] + t, it.rect[2] - l - r, it.rect[3] - t - b);
+    if inner.width <= 0.0 || inner.height <= 0.0 {
+        return None;
+    }
+    let place = to.bounds(inner);
+    let corner = it.radii.iter().copied().fold(0.0, f32::max) * to.a.max(to.d);
+    Some(Hollow { inner: [place.x, place.y, place.x + place.width, place.y + place.height], corner })
+}
+
+impl Hollow {
+    /// Пустые точки строки с серединой `y`.
+    fn row(&self, y: f32) -> (usize, usize) {
+        let [x0, y0, x1, y1] = self.inner;
+        if y < y0 + 0.5 || y > y1 - 0.5 {
+            return (0, 0);
+        }
+        // Рядом с углом - только между скруглениями.
+        let near = y < y0 + self.corner || y > y1 - self.corner;
+        let gap = if near { self.corner.max(0.5) } else { 0.5 };
+        // Середины точек от `x0 + gap` до `x1 - gap`.
+        let from = (x0 + gap - 0.5).ceil().max(0.0) as usize;
+        let to = ((x1 - gap - 0.5).floor() + 1.0).max(0.0) as usize;
+        (from, to.max(from))
+    }
+}
+
 /// Середина буквы, которая ложится на точки экрана один к одному.
 struct Glyph {
     /// Точки экрана середины (без краёв и обрезки): `x0..x1`, `y0..y1`.
@@ -443,18 +526,80 @@ fn clip_inner(it: &Instance) -> Option<[f32; 4]> {
     (x0 < x1 && y0 < y1).then_some([x0, y0, x1, y1])
 }
 
+/// Общая часть картинки с углом `at` и места на экране: слева, сверху, справа, снизу.
+pub(crate) fn overlap(at: (isize, isize), size: (usize, usize), seen: [usize; 4]) -> [usize; 4] {
+    let far = |at: isize, size: usize| (at + size as isize).max(0) as usize;
+    [
+        seen[0].max(at.0.max(0) as usize),
+        seen[1].max(at.1.max(0) as usize),
+        seen[2].min(far(at.0, size.0)),
+        seen[3].min(far(at.1, size.1)),
+    ]
+}
+
+/// Угол картинки на экране (бывает и за его краем), если она ложится на него точка в точку, целиком и без
+/// скруглений и прозрачности.
+pub(crate) fn exact_copy(it: &Instance, width: usize, height: usize) -> Option<(isize, isize)> {
+    let [a, b, c, d] = it.matrix;
+    if it.place[2] != KIND_TEXTURE
+        || it.gradient[0] != 0.0
+        || it.color != [1.0; 4]
+        || it.source != [0.0, 0.0, 1.0, 1.0]
+        || it.radii != [0.0; 4]
+        || b != 0.0
+        || c != 0.0
+    {
+        return None;
+    }
+    let (x, y) = (it.place[0] + it.rect[0] * a, it.place[1] + it.rect[1] * d);
+    let near = |v: f32, whole: f32| (v - whole).abs() < 0.02;
+    let whole = near(x, x.round())
+        && near(y, y.round())
+        && near(it.rect[2] * a, width as f32)
+        && near(it.rect[3] * d, height as f32);
+    if !whole {
+        return None;
+    }
+    let open = clip_inner(it)?;
+    let (x, y) = (x.round(), y.round());
+    // Видимая часть не задевает скруглённых углов обрезки.
+    let seen = it.bounds();
+    let free = seen[0].max(x) + 0.5 >= open[0]
+        && seen[1].max(y) + 0.5 >= open[1]
+        && seen[2].min(x + width as f32) - 0.5 <= open[2]
+        && seen[3].min(y + height as f32) - 0.5 <= open[3];
+    free.then_some((x as isize, y as isize))
+}
+
 fn fill(row: &mut [[u8; 4]], color: &Vec4) {
     if color[3] >= 1.0 {
         row.fill(color.map(|c| (c * 255.0 + 0.5) as u8));
     } else {
+        // Целыми числами: так цикл идёт по несколько точек сразу.
+        let source = color.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u16);
+        let keep = 255 - source[3];
         for target in row {
-            blend(target, color, 1.0);
+            for (t, s) in target.iter_mut().zip(source) {
+                let v = u16::from(*t) * keep + 128;
+                *t = (s + ((v + (v >> 8)) >> 8)).min(255) as u8;
+            }
         }
     }
 }
 
 /// Рисует кадр в `out` целиком или только в `area`; остальное там должно быть от прошлого.
+#[cfg(any(test, not(target_os = "freeos")))]
 pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area: Option<Area>) {
+    render_with(encoder, &places(encoder), clear, out, area);
+}
+
+/// Место каждой фигуры на экране: одно на все части кадра.
+pub(crate) fn places(encoder: &Encoder) -> Vec<[f32; 4]> {
+    encoder.instances.iter().map(Instance::bounds).collect()
+}
+
+/// Как [`render`], места фигур уже посчитаны.
+pub(crate) fn render_with(encoder: &Encoder, bounds: &[[f32; 4]], clear: [f32; 4], out: &mut Bitmap, area: Option<Area>) {
     let (width, height) = (out.width as usize, out.height as usize);
     out.data.resize(width * height * 4, 0);
     if width == 0 || height == 0 {
@@ -476,6 +621,7 @@ pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area:
                     data: &atlas.data,
                     width: atlas.size as usize,
                     height: atlas.size as usize,
+                    opaque: false,
                 },
                 Texture::Image(image, n) => {
                     let level = image.level(*n);
@@ -483,6 +629,7 @@ pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area:
                         data: &level.data,
                         width: level.width as usize,
                         height: level.height as usize,
+                        opaque: image.opaque,
                     }
                 }
             };
@@ -490,7 +637,7 @@ pub(crate) fn render(encoder: &Encoder, clear: [f32; 4], out: &mut Bitmap, area:
         })
         .collect();
     let frame =
-        Frame { instances: &encoder.instances, groups, ramps: &encoder.ramps, width, area };
+        Frame { instances: &encoder.instances, bounds, groups, ramps: &encoder.ramps, width, area };
 
     // Большой кадр делится на полосы между ядрами.
     let pixels = &mut pixels[area.top * width..area.bottom * width];
